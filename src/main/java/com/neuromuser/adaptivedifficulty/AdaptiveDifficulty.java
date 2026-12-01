@@ -2,11 +2,13 @@
 
         import com.neuromuser.adaptivedifficulty.command.AdaptiveCommand;
         import com.neuromuser.adaptivedifficulty.event.ExperienceHandler;
+        import com.neuromuser.adaptivedifficulty.event.GemstoneDropHandler;
         import com.neuromuser.adaptivedifficulty.mixin.LivingEntityAccessor;
         import net.fabricmc.api.ModInitializer;
         import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
         import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
         import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+        import net.fabricmc.loader.api.FabricLoader;
         import org.slf4j.Logger;
         import org.slf4j.LoggerFactory;
 
@@ -24,6 +26,11 @@
                                 int xp = ((LivingEntityAccessor) entity).invokeGetXpToDrop();
                                 ExperienceHandler.onEntityDropExperience(entity, xp);
                         });
+
+                        if (FabricLoader.getInstance().isModLoaded("gemstones")) {
+                                ServerLivingEntityEvents.AFTER_DEATH.register(GemstoneDropHandler::onLivingEntityDeath);
+                                LOGGER.info("Legendary Gemstones detected - enabling difficulty-scaled geode drops");
+                        }
                         LOGGER.info("Adaptive Difficulty initialized with {} difficulty levels", Difficulty.values().length);
                 }
         }

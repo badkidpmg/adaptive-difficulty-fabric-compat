@@ -36,5 +36,9 @@
     "fabric-api": "*",
     "cardinal-components-base": "*",
     "cardinal-components-entity": "*"
+  },
+  "suggests": {
+    "gemstones": "*",
+    "tiered": "*"
   }
 }
