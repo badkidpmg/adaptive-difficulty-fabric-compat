@@ -21,6 +21,8 @@
 - `PlayerTickHandler.java` + `mixin/PlayerEntityMixin.java`: Peaceful hunger upkeep, starvation damage, and exhaustion (hunger drain) modifier.
 - `event/ExperienceHandler.java`: Bonus mob XP based on the difficulty of nearby players (16-block radius, highest multiplier wins).
 - `event/GemstoneDropHandler.java`: Optional Legendary Gemstones integration — difficulty-scaled geode drops from player kills (details below).
+- `event/GemstoneMobSocketHandler.java`: Optional Legendary Gemstones integration — difficulty-scaled gem socketing on hostile mob gear (details below).
+- `event/KillRateTracker.java`: In-memory per-player 30-second hostile-kill window used to dampen Gemstones rewards during heavy farming.
 - `mixin/LivingEntityAccessor.java`: Accessor used to obtain a mob's dropped XP value.
 - `mixin/TieredRarityMixin.java`: Optional TierZ integration that rebalances random attribute weights using `Difficulty#getTieredzRarityBuff()`.
 - Mixins are configured in `src/main/resources/adaptive-difficulty.mixins.json`.
@@ -44,7 +46,7 @@
 ## Implemented Feature: Legendary Gemstones Geode Drops
 `event/GemstoneDropHandler.java` adds optional geode drops without compiling against Legendary Gemstones classes.
 
-- **Registration:** `AdaptiveDifficulty#onInitialize` registers `GemstoneDropHandler::onLivingEntityDeath` only when `FabricLoader.getInstance().isModLoaded("gemstones")`. The handler repeats the same check as a defensive guard.
+- **Registration:** `AdaptiveDifficulty#onInitialize` registers a combined `ServerLivingEntityEvents.AFTER_DEATH` callback only when `FabricLoader.getInstance().isModLoaded("gemstones")`. It calls `GemstoneDropHandler::onLivingEntityDeath` first and `KillRateTracker::onLivingEntityDeath` second, so a kill never penalizes its own drop. The handler repeats the same check as a defensive guard.
 - **Trigger:** a `HostileEntity` whose `DamageSource#getAttacker()` is a `ServerPlayerEntity` (this covers melee and projectile kills). Environmental deaths, passive mobs, and pet kills never roll.
 - **Item resolution:** `Registries.ITEM.get(Identifier.of("gemstones", "stone_geode" | "deepslate_geode"))`. If an item is missing (`null`/`Items.AIR`), its roll is skipped and the other geode can still drop.
 - **Drop spawn:** `new ItemEntity(ServerWorld, entity.getX(), entity.getY() + 0.25, entity.getZ(), new ItemStack(item))`, then `setToDefaultPickupDelay()` and `ServerWorld#spawnEntity`.
@@ -61,12 +63,73 @@
 
 - Deepslate is rolled first; stone is only rolled if deepslate did not drop, so a kill yields **at most one geode**.
 - Looting: the deepslate chance is multiplied by `1 + 0.25 * level` (via `EnchantmentHelper.getEquipmentLevel`, so equipped armor counts) and capped at 20%.
+- Farm damping: both final chances are multiplied by `KillRateTracker#getMultiplier(killer)` **after** the Looting bonus and the 20% cap, so the penalty cannot be cancelled out.
 - Balance intent: 0% at low difficulty preserves early-game mining; stone scales with difficulty; deepslate is the endgame / deep-cave reward.
 - Do not remove the `HostileEntity` check to open these drops to passive mobs; that would turn passive mob farms into geode farms.
+
+## Implemented Feature: Mob Gemstone Socketing
+`event/GemstoneMobSocketHandler.java` sockets combat gems into hostile mob gear without compiling against Legendary Gemstones classes.
+
+- **Registration:** `AdaptiveDifficulty#onInitialize` registers `ServerEntityEvents.ENTITY_LOAD` only when `FabricLoader.getInstance().isModLoaded("gemstones")`. The handler repeats the check as a defensive guard.
+- **Hook:** Fabric `ServerEntityEvents.ENTITY_LOAD` (`fabric-lifecycle-events-v1`, already part of the required Fabric API). It fires when an entity starts being tracked/loaded into a `ServerWorld`, including chunk reloads.
+- **Eligibility:** `HostileEntity` that is alive, with a non-spectator player within 128 blocks. The nearest player's `DifficultyHelper#getDifficulty` decides the roll.
+- **Determinism:** `new Random(uuid.mostSigBits ^ uuid.leastSigBits)`. The same mob therefore rolls the same outcome when its chunk reloads.
+- **Idempotency:** if any equipment slot already contains a real gem, the whole mob is skipped. This prevents stacking on reload and leaves player-dropped gemmed gear alone.
+- **Reflection target:** `name.modid.core.api.modifiers.helpers.GemstoneSlotHelper`:
+  - `getGemstones(ItemStack)` → `GemstoneComponent[]` (idempotency check; inspect `gemstoneType()` and treat `EMPTY`/`LOCKED`/`UNDEFINED` as empty).
+  - `getFirstEmptySlotIndex(ItemStack)` → `Integer` (also lazily initializes sockets for valid items).
+  - `setGemstoneByIndex(ItemStack, int, GemstoneItem)` (rebuilds the item's `ATTRIBUTE_MODIFIERS`; vanilla applies them on the mob's next equipment tick).
+  - The `setGemstoneByIndex` overload is found by name/arity rather than resolving `GemstoneItem` at compile time.
+- **Gem item resolution:** `Registries.ITEM.get(Identifier.of("gemstones", "<type>_gemstone_<crude|refined|flawless|radiant>"))`. Missing items are skipped.
+- **Equipment targeting:** mainhand `SwordItem` (MELEE pool) or `BowItem`/`CrossbowItem` (RANGED pool) first, then shuffled `ArmorItem` pieces (ARMOR pool). Axes, tridents, hoes and empty hands are skipped.
+- **Caps:** at most 2 socketed items per mob, one gem per item, no duplicate gem types. A mob with only one eligible item gets one gem even at Nightmare.
+- **Elite detection:** `RaiderEntity#isCaptain()`, `PatrolEntity#isPatrolLeader()`, or `WitherSkeletonEntity`. Used only for the Nightmare quality pool.
+- **Failure mode:** if the Gemstones API or an item cannot be resolved, log one warning and skip that item/mob instead of crashing.
+- **Tuning:** all balance constants live at the top of `GemstoneMobSocketHandler`.
+
+### Socket chances and qualities (must stay in sync with `GemstoneMobSocketHandler`)
+| Difficulty | Socket chance | Items socketed | Quality per gem |
+|---|---|---|---|
+| Peaceful | 0% | — | — |
+| Easy | 0% | — | — |
+| Normal | 5% | 1 | CRUDE 100% |
+| Hard | 10% | 1 | CRUDE 65%, REFINED 35% |
+| Nightmare | 15% | 1 (75%) / 2 (25%) | REFINED 60%, FLAWLESS 40% |
+| Nightmare elite | 15% | 1 (60%) / 2 (40%) | FLAWLESS 85%, RADIANT 15% (max 1 radiant per mob) |
+
+### Gem whitelist (only attribute gems that work on non-player `LivingEntity`)
+| Gear | Gems | Effect used |
+|---|---|---|
+| Sword (MELEE) | OPAL | Attack damage |
+| Bow / crossbow (RANGED) | PYRITE, ZIRCON, OPAL | Arrow damage, projectile speed |
+| Armor (ARMOR) | RUBY, TOPAZ, PYRITE, CELESTINE, OPAL | Max health, armor/toughness, evasion, movement speed, attack damage |
+
+- Legendary Gemstones has **no POLISHED quality**. The enum is `NONE, CRUDE, REFINED, FLAWLESS, RADIANT, MYTHIC, AMPLIFIER`; legacy `*_gemstone_polished` item ids are aliases for `REFINED`.
+- Excluded on purpose: axes/pickaxes/shovels (Gemstones `TOOLS` category), tridents (no category), `ENDER_SCALE` (MYTHIC-only), and every on-hit/event gem (its handlers require a `ServerPlayerEntity`).
+- Do not socket `MYTHIC`/`AMPLIFIER` gems: they bypass the quality ladder.
+
+## Implemented Feature: Kill-Rate Farm Damping
+`event/KillRateTracker.java` dampens Gemstones rewards when a player kills hostile mobs faster than normal.
+
+- **Window:** `WINDOW_MILLIS = 30_000`, in-memory `Map<UUID, Deque<Long>>` on the server thread. Cleared on `SERVER_STOPPED`; swept every 20 ticks by `ServerTickEvents.END_SERVER_TICK`.
+- **Counting:** only `HostileEntity` deaths whose `DamageSource#getAttacker()` is a `ServerPlayerEntity` (melee or projectile). Pet kills and environmental deaths do not count.
+- **Formula:** `multiplier = clamp(1 - 0.05 * max(0, kills - 5), 0.25, 1.0)`.
+- **Consumers:** `GemstoneMobSocketHandler` multiplies the socket chance at mob load; `GemstoneDropHandler` multiplies both geode chances at kill time.
+- **Ordering rule:** the geode roll runs before `KillRateTracker` records the kill, so a kill never penalizes its own drop. Do not reorder these two calls in `AdaptiveDifficulty`.
+- **Known limitation:** automated kill chambers that do not use direct player damage do not build heat. Switching to "all hostile deaths near a player" would be a small, isolated change.
+
+| Kills in last 30s | Multiplier |
+|---|---|
+| 0–5 | 100% |
+| 8 | 85% |
+| 10 | 75% |
+| 15 | 50% |
+| 20+ | 25% |
 
 ## Documentation Upkeep (MANDATORY)
 - Any change to features, integrations, commands, dependencies, architecture, or balance numbers MUST update **both** `AGENTS.md` and `README.md` in the same change.
 - Keep the drop-chance table above in sync with the constants in `GemstoneDropHandler`; docs must not drift from code.
+- Keep the socket chance/quality table in sync with `GemstoneMobSocketHandler`, and the multiplier table in sync with `KillRateTracker`.
 - When adding a new optional integration, document its gating, its new files, and its `"suggests"` entry in `fabric.mod.json`.
 - When a command or permission changes, update the command table in `README.md` as well.
 
@@ -74,4 +137,6 @@
 - Confirm `fabric.mod.json` lists optional integrations (`tierz`, `gemstones`) under `"suggests"`.
 - Confirm `README.md` and `AGENTS.md` describe the current feature set and balance numbers.
 - Confirm the geode drop table in the docs matches the constants in `GemstoneDropHandler`.
+- Confirm the socket table matches `GemstoneMobSocketHandler` and the multiplier table matches `KillRateTracker`.
+- Confirm compiled `GemstoneMobSocketHandler`/`GemstoneDropHandler` classes contain no `name/modid` references (`javap -p -c ... | grep name/modid`), so the mod starts without Gemstones.
 - Run `./gradlew build` (use `./gradlew clean build` when in doubt) after every change and resolve any compiler warnings or mixin refmap errors before finishing.

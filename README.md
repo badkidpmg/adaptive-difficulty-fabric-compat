@@ -4,7 +4,7 @@
 
 This is a Fabric port of Spiderman31807's Adaptive Difficulty, maintained by Neuromuser, with optional [TierZ](#tierz) and [Legendary Gemstones](#legendary-gemstones-optional) integration.
 
-Instead of a single world difficulty, every player carries their own difficulty level. Damage taken, hunger drain, starvation, mob XP and — when Legendary Gemstones is installed — geode drops all scale with that player's chosen difficulty.
+Instead of a single world difficulty, every player carries their own difficulty level. Damage taken, hunger drain, starvation, mob XP and — when Legendary Gemstones is installed — geode drops and mob socketed gear all scale with that player's chosen difficulty.
 
 ---
 
@@ -16,7 +16,7 @@ Instead of a single world difficulty, every player carries their own difficulty 
 - **Hunger & starvation:** hunger drain and starvation are tuned per difficulty, with Peaceful immune to starvation and Easy/Normal using a health floor instead of letting starvation kill.
 - **Mob XP bonus:** killing mobs near higher-difficulty players grants extra experience orbs.
 - **Optional TierZ integration:** random attribute rarity weights are rebalanced at higher difficulty.
-- **Optional Legendary Gemstones integration:** hostile mobs killed by a player can drop stone and deepslate geodes based on that player's difficulty (added in this branch — see below).
+- **Optional Legendary Gemstones integration:** hostile mobs killed by a player can drop stone and deepslate geodes, and hostile mobs that load near a player may spawn with gemstones socketed into their weapons and armor (added in this branch — see below).
 - **Server commands** for viewing and changing difficulty.
 
 ## Difficulty levels
@@ -62,7 +62,14 @@ Compiled against TierZ as a `modCompileOnly` dependency. `TieredRarityMixin` hoo
 
 ### Legendary Gemstones (optional)
 
-Added in this branch. When [Legendary Gemstones](https://github.com/anivire/gemstones) (`gemstones`) is installed, hostile mobs killed by a player can drop geodes scaled by the killer's difficulty. The integration is a soft dependency: no Gemstones classes are referenced at compile time, and nothing runs when the mod is absent.
+Added in this branch. When [Legendary Gemstones](https://github.com/anivire/gemstones) (`gemstones`) is installed:
+
+- hostile mobs killed by a player can drop geodes scaled by the killer's difficulty;
+- hostile mobs that load near a player may spawn with gems socketed into their equipment.
+
+The integration is a soft dependency: no Gemstones classes are referenced at compile time, and nothing runs when the mod is absent.
+
+#### Geode drops
 
 **How it works**
 
@@ -84,8 +91,64 @@ Added in this branch. When [Legendary Gemstones](https://github.com/anivire/gems
 | Nightmare | 15% | 5% | 7% |
 
 - **Looting:** deepslate chance is multiplied by `1 + 0.25 × level` (equipped gear counts, via `EnchantmentHelper.getEquipmentLevel`) and capped at 20%.
+- **Farm damping:** both chances are multiplied by the [kill-rate multiplier](#kill-rate-farm-damping) after the Looting bonus and the 20% cap.
 - **Design intent:** 0% at low difficulty keeps early-game mining the primary geode source; stone scales with difficulty; deepslate is the endgame / deep-cave reward.
 - **Tuning:** all constants live at the top of `event/GemstoneDropHandler.java`.
+
+#### Mob gemstone socketing
+
+**How it works**
+
+- Registered on Fabric's `ServerEntityEvents.ENTITY_LOAD`, which fires when a mob loads near a player (including chunk reloads).
+- Only hostile mobs within 128 blocks of a non-spectator player are eligible. The nearest player's difficulty decides the roll.
+- The roll is seeded from the mob's UUID, so unloading and reloading a chunk does not reroll it. A mob whose equipment already carries a gem is skipped entirely, so gems never stack on reload.
+- Only attribute-based gems are used. Gemstones' on-hit/event gems require a `ServerPlayerEntity` and do nothing on mobs.
+- The gem item is resolved through `Registries.ITEM` as `<type>_gemstone_<quality>`, then inserted with `GemstoneSlotHelper#setGemstoneByIndex` via reflection. That call rebuilds the item's attribute modifiers, which vanilla applies to the mob on its next equipment tick.
+- At most **2 socketed items per mob**, one gem per item, never the same gem type twice.
+
+**Socket chances**
+
+| Difficulty | Socket chance | Items socketed | Quality per gem |
+|---|---|---|---|
+| Peaceful | 0% | — | — |
+| Easy | 0% | — | — |
+| Normal | 5% | 1 | CRUDE 100% |
+| Hard | 10% | 1 | CRUDE 65%, REFINED 35% |
+| Nightmare | 15% | 1 (75%) / 2 (25%) | REFINED 60%, FLAWLESS 40% |
+| Nightmare elite | 15% | 1 (60%) / 2 (40%) | FLAWLESS 85%, RADIANT 15% (max 1 radiant per mob) |
+
+- **Eligible gear:** mainhand swords (MELEE), bows/crossbows (RANGED), and armor pieces (ARMOR). Axes, tridents and empty hands are skipped; the mainhand is socketed first, then a random armor piece.
+- **Gem pools:**
+  - Sword: OPAL (attack damage).
+  - Bow/crossbow: PYRITE (arrow damage), ZIRCON (projectile speed), OPAL (projectile speed).
+  - Armor: RUBY (max health), TOPAZ (armor/toughness), PYRITE (evasion), CELESTINE (movement speed), OPAL (attack damage, with a max-health penalty).
+- **Elite mobs:** raid captains, patrol leaders, and wither skeletons. On Nightmare they roll better qualities and may receive a single RADIANT gem.
+- **No POLISHED tier:** Legendary Gemstones' qualities are CRUDE → REFINED → FLAWLESS → RADIANT. Its legacy `*_gemstone_polished` items are aliases for REFINED, so there is no separate polished step.
+- **Farm damping:** the socket chance is multiplied by the [kill-rate multiplier](#kill-rate-farm-damping) evaluated when the mob loads.
+- **Tuning:** all balance constants live at the top of `event/GemstoneMobSocketHandler.java`.
+
+#### Kill-rate farm damping
+
+Both rewards read a per-player hostile-kill window:
+
+```text
+kills = hostile mobs directly killed by the player in the last 30 seconds
+multiplier = clamp(1 - 0.05 × max(0, kills - 5), 0.25, 1.0)
+```
+
+| Kills in last 30s | Multiplier |
+|---|---|
+| 0–5 | 100% |
+| 8 | 85% |
+| 10 | 75% |
+| 15 | 50% |
+| 20+ | 25% |
+
+- Every player gets 5 free kills per 30 seconds; each additional kill removes 5 percentage points, down to a floor of 25%.
+- Only direct player kills count (melee or projectile). Pet kills, environmental deaths and automated damage traps do not build heat.
+- The window is in-memory and server-side (`event/KillRateTracker.java`); it survives relogs within the window and resets on server restart.
+- The kill is recorded **after** its own geode roll, so a kill never penalizes its own drop. The multiplier then applies to the next mobs that spawn.
+- With the 25% floor, farming still works, just at a quarter of the normal rate.
 
 TierZ and Legendary Gemstones are both listed under `"suggests"` in `fabric.mod.json`, so neither is required.
 
@@ -128,6 +191,8 @@ src/main/java/com/neuromuser/adaptivedifficulty/
 ├── command/AdaptiveCommand.java   # /adaptive commands
 ├── event/ExperienceHandler.java   # Nearby-player mob XP bonus
 ├── event/GemstoneDropHandler.java # Optional Legendary Gemstones geode drops
+├── event/GemstoneMobSocketHandler.java # Optional gem socketing on mob gear
+├── event/KillRateTracker.java     # Per-player kill-rate damping for Gemstones rewards
 ├── mixin/                         # Damage, hunger, TierZ and XP-access mixins
 └── network/                       # Cardinal Components player difficulty data
 ```
@@ -139,6 +204,8 @@ src/main/java/com/neuromuser/adaptivedifficulty/
 - External items are resolved through the registry at use time, so mod-load order cannot cache a stale item reference.
 - Geode drops are intentionally limited to hostile mobs killed by players to avoid passive mob-farm exploits.
 - Geodes are capped at one per kill to keep progression predictable.
+- Mob socketing targets hostile mobs only, caps at two socketed items per mob, and skips any mob whose gear already has a gem.
+- Socketing uses reflection against `GemstoneSlotHelper`, so no Gemstones class is linked when the mod is absent.
 
 ## Credits
 

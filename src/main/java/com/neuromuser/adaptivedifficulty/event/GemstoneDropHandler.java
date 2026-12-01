@@ -72,8 +72,10 @@ public final class GemstoneDropHandler {
         // Difficulty is tracked per player, so the killer's current tier is the
         // adaptive difficulty applied to the encounter.
         Difficulty difficulty = DifficultyHelper.getDifficulty(killer);
-        float stoneChance = getStoneGeodeChance(difficulty);
-        float deepslateChance = getDeepslateGeodeChance(difficulty, entity.getY(), getLootingLevel(killer));
+        float farmMultiplier = KillRateTracker.getMultiplier(killer);
+        float stoneChance = getStoneGeodeChance(difficulty) * farmMultiplier;
+        float deepslateChance = getDeepslateGeodeChance(difficulty, entity.getY(), getLootingLevel(killer))
+                * farmMultiplier;
         if (stoneChance <= 0.0f && deepslateChance <= 0.0f) {
             return;
         }
