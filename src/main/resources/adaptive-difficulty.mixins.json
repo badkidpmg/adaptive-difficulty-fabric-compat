@@ -2,11 +2,14 @@
   "required": true,
   "package": "com.neuromuser.adaptivedifficulty.mixin",
   "compatibilityLevel": "JAVA_17",
+  "plugin": "com.neuromuser.adaptivedifficulty.mixin.AdaptiveMixinPlugin",
   "mixins": [
     "DamageMixin",
     "LivingEntityAccessor",
+    "MobEntityAccessor",
     "PlayerEntityMixin",
-    "TieredRarityMixin"
+    "tiered.TieredAttributeMixin",
+    "tiered.TieredReforgeMixin"
   ],
   "client": [],
   "injectors": {

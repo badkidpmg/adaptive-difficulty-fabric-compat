@@ -17,6 +17,7 @@
 - `AdaptiveDifficulty.java`: Main mod entrypoint (`ModInitializer`). Register server events and optional mod integrations here.
 - `Difficulty.java` & `DifficultyHelper.java`: Core difficulty values and helper methods used to query/set a player's difficulty. New difficulty-scaled balance values belong here or in a focused integration handler.
 - `network/AdaptiveComponents.java` & `PlayerDifficultyData.java`: Cardinal Components data for per-player difficulty state (auto-synced, copied on respawn, defaults to `NORMAL`).
+- `build.gradle`: Cardinal Components `base` + `entity` 6.1.3 are resolved from `org.ladysnake.cardinal-components-api` and bundled via `include`; the legacy `dev.onyxstudios` POM is only a relocation and does not bundle the module jars.
 - `DamageHandler.java` + `mixin/DamageMixin.java`: Player damage scaling and starvation rules.
 - `PlayerTickHandler.java` + `mixin/PlayerEntityMixin.java`: Peaceful hunger upkeep, starvation damage, and exhaustion (hunger drain) modifier.
 - `event/ExperienceHandler.java`: Bonus mob XP based on the difficulty of nearby players (16-block radius, highest multiplier wins).
@@ -24,8 +25,13 @@
 - `event/GemstoneMobSocketHandler.java`: Optional Legendary Gemstones integration — difficulty-scaled gem socketing on hostile mob gear (details below).
 - `event/KillRateTracker.java`: In-memory per-player 30-second hostile-kill window used to dampen Gemstones rewards during heavy farming.
 - `mixin/LivingEntityAccessor.java`: Accessor used to obtain a mob's dropped XP value.
-- `mixin/TieredRarityMixin.java`: Optional TierZ integration that rebalances random attribute weights using `Difficulty#getTieredzRarityBuff()`.
-- Mixins are configured in `src/main/resources/adaptive-difficulty.mixins.json`.
+- `event/TieredMobGearHandler.java`: Optional TierZ integration — difficulty-scaled hostile mob gear and equipment drop chance (reflection-only; details below).
+- `event/TieredContext.java` & `event/TieredRarity.java`: Thread-local TierZ roll context and rarity ranking used by the TierZ mixins.
+- `mixin/AdaptiveMixinPlugin.java`: Skips the TierZ mixins when `tiered` is absent.
+- `mixin/MobEntityAccessor.java`: Accessor for a mob's per-slot equipment drop chance.
+- `mixin/tiered/TieredAttributeMixin.java`: Rewrites TierZ weights for difficulty-scaled mob gear and the netherite reforge floor.
+- `mixin/tiered/TieredReforgeMixin.java`: Captures the netherite catalyst and sets the minimum reforge rarity.
+- Mixins are configured in `src/main/resources/adaptive-difficulty.mixins.json`; the config plugin gates `mixin.tiered.*` on `FabricLoader#isModLoaded("tiered")`.
 
 ## Coding & Compatibility Conventions
 1. **Minecraft 1.21.1 APIs:**
@@ -37,7 +43,7 @@
    - Never reference classes from external mods directly in core classes if doing so could trigger `NoClassDefFoundError` when those mods are absent.
    - Gate integration logic behind `FabricLoader.getInstance().isModLoaded("<modid>")` and resolve external items/blocks via `Registries`.
    - Resolve registry items at use time (not in a static initializer) so registration order between mods cannot leave a stale `null`/`Items.AIR` cached forever.
-   - If you add a mixin that targets an optional mod, prefer a conditional mixin config/plugin so a missing target mod cannot break startup.
+   - If you add a mixin that targets an optional mod, gate it with a mixin config plugin (see `AdaptiveMixinPlugin`) so a missing target mod cannot break startup; keep the runtime handler reflection-only so its constant pool has no external-mod references.
 3. **Scope Boundary:**
    - Only create or edit files inside this repository. Never edit or create files inside `../legendary-gemstones`.
 4. **Scope of Changes:**
@@ -126,17 +132,53 @@
 | 15 | 50% |
 | 20+ | 25% |
 
+## Implemented Feature: TierZ Mob Gear and Netherite Reforge Floor
+`event/TieredMobGearHandler.java`, `event/TieredContext.java`, `event/TieredRarity.java`, and `mixin/tiered/*` provide the optional TierZ integration. The mob handler is reflection-only; the two TierZ mixins are gated by `mixin/AdaptiveMixinPlugin.java` when `tiered` is absent.
+
+- **Registration:** `AdaptiveDifficulty#onInitialize` registers `ServerEntityEvents.ENTITY_LOAD` only when `FabricLoader.getInstance().isModLoaded("tiered")`. The handler repeats the check as a defensive guard.
+- **Compile/runtime target:** the project compiles against the TierZ 1.3.7 API because the 1.3.9 jar was built with a newer Loom than this build uses. Runtime behavior requires **TierZ 1.3.9+** for the `tieredPending` field; older versions keep TierZ's default mob modifiers and do not get the new mob-gear scaling. TierZ 1.3.9 itself requires Java 21+, Fabric Loader 0.18.4+, Fabric API 0.116.8+, Cloth Config 15.0.140+ and libz.
+- **Anvil/reforge rule:** difficulty does not affect player anvil/reforge rerolls. The old `TieredRarityMixin` player buff was removed. `TieredReforgeMixin` sets a difficulty-independent floor when slot 0 is a netherite ingot: at least **Epic**, and never below the item's current rarity. If the item's valid attribute pool cannot reach the floor, `TieredAttributeMixin` falls back to the best available rarity instead of producing an all-zero weight list.
+- **Mob eligibility:** alive `HostileEntity` with a non-spectator player within 128 blocks. The nearest player's `DifficultyHelper#getDifficulty` decides the roll. Hostile mobs with no nearby player are suppressed but receive no difficulty gear.
+- **Suppression:** at `ENTITY_LOAD`, the handler clears TierZ's `tieredPending` field on hostile mobs so TierZ's own 100% first-tick pass does not add a vanilla modifier first. Mobs outside the `HostileEntity` hierarchy keep TierZ's default. The field is annotated `@Unique`, so Mixin renames it at load time; `findTieredPendingField` scans `MobEntity`'s declared boolean fields for the `tieredPending` fragment instead of guessing the prefix.
+- **Config:** if TierZ's `entityItemModifier` option is false, the handler returns without adding gear or suppressing.
+- **Determinism/idempotency:** `new Random(uuid.mostSigBits ^ uuid.leastSigBits)`; if any equipment slot already has a TierZ attribute, the whole mob is skipped, so chunk reloads cannot stack pieces.
+- **Application:** `ModifierUtils.setItemStackAttribute(null, stack, false)` via reflection, with `TieredContext` setting the mob rarity buff for the duration of the call. `TieredAttributeMixin` divides the highest weights (normally common/uncommon) by the buff, mirroring TierZ's luck reforge weight reduction.
+- **Drop chance:** modified pieces are raised to the difficulty's drop chance only if their current chance is positive and lower; `MobEntityAccessor#invokeGetDropChance` reads the protected value, and `setEquipmentDropChance` writes it.
+- **Reforge weight filter:** `TieredAttributeMixin` uses `@ModifyArg` on `SortList.concurrentSort(List, List[])` index 1. TierZ passes `[weights, ids]`; the mixin detects which list is weights, ranks candidates by the attribute id (falling back to the data-loader weight), and zeroes weights below the floor.
+- **Failure mode:** API/reflection failures log once and skip the integration; the mod does not crash when TierZ is absent or its API changes.
+
+### TierZ mob gear balance (must stay in sync with `TieredMobGearHandler` and `Difficulty#getTieredzRarityBuff`)
+| Difficulty | Modifier chance | Max modified pieces | Rarity buff | Drop chance |
+|---|---|---|---|---|
+| Peaceful | 0% | — | — | — |
+| Easy | 0% | — | — | — |
+| Normal | 50% | 1 | ×1.0 | 10% |
+| Hard | 75% | 1 | ×1.4 | 20% |
+| Nightmare | 100% | 2 | ×2.5 | 30% |
+
+- `TieredAttributeMixin` applies the buff only when `TieredContext` has a mob buff >1.0; player rolls and previews keep TierZ's normal weights.
+- Netherite floor: **Epic** minimum, and `max(currentRarity, Epic)`; never a downgrade unless the item's attribute pool cannot reach that rarity, in which case the best available rarity is used. Difficulty-independent.
+- Do not reintroduce a difficulty-scaled player reforge path: it allowed rerolling for other players or switching to Nightmare to exploit the anvil.
+
 ## Documentation Upkeep (MANDATORY)
 - Any change to features, integrations, commands, dependencies, architecture, or balance numbers MUST update **both** `AGENTS.md` and `README.md` in the same change.
 - Keep the drop-chance table above in sync with the constants in `GemstoneDropHandler`; docs must not drift from code.
 - Keep the socket chance/quality table in sync with `GemstoneMobSocketHandler`, and the multiplier table in sync with `KillRateTracker`.
+- Keep the TierZ mob gear table in sync with `TieredMobGearHandler` and `Difficulty#getTieredzRarityBuff`, and keep the netherite floor documented as Epic + no downgrade.
+- When TierZ's `tieredPending` field, reforge slot layout, or `SortList` call shape changes, update `TieredMobGearHandler`, `TieredReforgeMixin`, and `TieredAttributeMixin` together.
 - When adding a new optional integration, document its gating, its new files, and its `"suggests"` entry in `fabric.mod.json`.
 - When a command or permission changes, update the command table in `README.md` as well.
 
 ## Verification Checklist
-- Confirm `fabric.mod.json` lists optional integrations (`tierz`, `gemstones`) under `"suggests"`.
+- Confirm `fabric.mod.json` lists optional integrations (`tiered`, `gemstones`) under `"suggests"`, with `tiered` requiring `>=1.3.9`.
 - Confirm `README.md` and `AGENTS.md` describe the current feature set and balance numbers.
 - Confirm the geode drop table in the docs matches the constants in `GemstoneDropHandler`.
 - Confirm the socket table matches `GemstoneMobSocketHandler` and the multiplier table matches `KillRateTracker`.
+- Confirm the TierZ mob gear table matches `TieredMobGearHandler` and `Difficulty#getTieredzRarityBuff`.
+- Confirm the built jar contains `META-INF/jars/cardinal-components-base-*.jar` and `META-INF/jars/cardinal-components-entity-*.jar` so CCA stays bundled.
 - Confirm compiled `GemstoneMobSocketHandler`/`GemstoneDropHandler` classes contain no `name/modid` references (`javap -p -c ... | grep name/modid`), so the mod starts without Gemstones.
+- Confirm compiled `TieredMobGearHandler` and `AdaptiveMixinPlugin` classes contain no `draylar/tiered` references, and that `adaptive-difficulty.mixins.json` lists the plugin plus `tiered.TieredAttributeMixin`/`tiered.TieredReforgeMixin`.
+- Start the game without TierZ and confirm the mixin plugin skips the TierZ mixins (no startup crash).
+- In-game: reforge without a netherite ingot at Peaceful and Nightmare and confirm the reroll distribution is unchanged; reforge with a netherite ingot and confirm the result is Epic or the item's current rarity, never lower.
+- In-game: spawn hostile mobs at Normal/Hard/Nightmare near a player and confirm modifier chance, piece count, and drop chance; reload chunks and confirm no extra modifiers are added. Confirm Peaceful/Easy hostile mobs get no difficulty gear and passive mobs keep TierZ defaults.
 - Run `./gradlew build` (use `./gradlew clean build` when in doubt) after every change and resolve any compiler warnings or mixin refmap errors before finishing.

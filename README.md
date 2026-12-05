@@ -4,7 +4,7 @@
 
 This is a Fabric port of Spiderman31807's Adaptive Difficulty, maintained by Neuromuser, with optional [TierZ](#tierz) and [Legendary Gemstones](#legendary-gemstones-optional) integration.
 
-Instead of a single world difficulty, every player carries their own difficulty level. Damage taken, hunger drain, starvation, mob XP and — when Legendary Gemstones is installed — geode drops and mob socketed gear all scale with that player's chosen difficulty.
+Instead of a single world difficulty, every player carries their own difficulty level. Damage taken, hunger drain, starvation, mob XP and — when the optional integrations are installed — geode drops, mob gemstone sockets, and difficulty-scaled TierZ mob gear all scale with that player's chosen difficulty.
 
 ---
 
@@ -15,7 +15,7 @@ Instead of a single world difficulty, every player carries their own difficulty 
 - **Damage scaling:** incoming damage flagged by vanilla as difficulty-scaled is multiplied based on the player's difficulty.
 - **Hunger & starvation:** hunger drain and starvation are tuned per difficulty, with Peaceful immune to starvation and Easy/Normal using a health floor instead of letting starvation kill.
 - **Mob XP bonus:** killing mobs near higher-difficulty players grants extra experience orbs.
-- **Optional TierZ integration:** random attribute rarity weights are rebalanced at higher difficulty.
+- **Optional TierZ integration:** hostile mobs that load near a player may receive better TierZ modifiers and have a higher chance to drop that gear. Anvil/reforge rerolls are difficulty-independent, and reforging with a netherite ingot guarantees at least Epic without downgrading the item.
 - **Optional Legendary Gemstones integration:** hostile mobs killed by a player can drop stone and deepslate geodes, and hostile mobs that load near a player may spawn with gemstones socketed into their weapons and armor (added in this branch — see below).
 - **Server commands** for viewing and changing difficulty.
 
@@ -23,7 +23,7 @@ Instead of a single world difficulty, every player carries their own difficulty 
 
 Values come from `Difficulty.java`.
 
-| Difficulty | Incoming scaled damage | Starvation floor | Hunger drain | Mob XP | TierZ weight buff |
+| Difficulty | Incoming scaled damage | Starvation floor | Hunger drain | Mob XP | TierZ mob rarity buff |
 |---|---|---|---|---|---|
 | Peaceful | ×0.0 (immune) | No starvation damage | ×1.0 | ×0.5 | 1.0 |
 | Easy | ×0.5 | 5 hearts (10 HP) | ×1.0 | ×0.75 | 1.0 |
@@ -34,6 +34,7 @@ Values come from `Difficulty.java`.
 - **Damage** only applies to damage sources that vanilla marks as `isScaledWithDifficulty()`.
 - **Starvation floor** is the health value below which starvation stops dealing damage.
 - **Mob XP** uses the highest multiplier among players within 16 blocks of the slain mob.
+- **TierZ mob rarity buff** applies only to difficulty-scaled hostile mob gear; it does not affect player anvil or reforge rerolls.
 - **Peaceful** additionally keeps saturation at 1 and slowly refills the hunger bar, so hunger effectively never becomes a problem.
 
 ## Commands
@@ -56,9 +57,31 @@ Examples:
 
 ### TierZ
 
-Compiled against TierZ as a `modCompileOnly` dependency. `TieredRarityMixin` hooks TierZ's random attribute selection and rebalances the weight list using each difficulty's rarity buff, so higher difficulties roll stronger modifiers more often. TierZ is not bundled; install it separately if you want this behavior.
+Optional integration for TierZ. TierZ is not bundled; install **TierZ 1.3.9 or newer for Minecraft 1.21.1** to use it. TierZ 1.3.9 itself requires Java 21+, Fabric Loader 0.18.4+, Fabric API 0.116.8+, Cloth Config 15.0.140+ and libz.
 
-> Note: the TierZ mixin is declared in the main mixin config (`adaptive-difficulty.mixins.json`). If you plan to ship a build for packs without TierZ, verify startup in that configuration first.
+**Anvil and reforge rerolls are difficulty-independent.** Difficulty no longer changes TierZ's random attribute weights for player reforges. Switching to Nightmare cannot be used to reroll better gear for yourself or other players; every player uses TierZ's normal weights.
+
+**Hostile mob gear scales with difficulty.** When TierZ is installed, hostile mobs that load within 128 blocks of a non-spectator player may receive TierZ modifiers:
+
+| Difficulty | Modifier chance | Max modified pieces | Rarity buff | Drop chance |
+|---|---|---|---|---|
+| Peaceful | 0% | — | — | — |
+| Easy | 0% | — | — | — |
+| Normal | 50% | 1 | ×1.0 | 10% |
+| Hard | 75% | 1 | ×1.4 | 20% |
+| Nightmare | 100% | 2 | ×2.5 | 30% |
+
+- The roll is seeded from the mob's UUID, so a chunk reload does not produce a fresh random roll; a mob whose gear already has a TierZ modifier is skipped entirely, so pieces never stack.
+- The rarity buff reduces the highest weights (normally common and uncommon), making rare and better results more likely. It uses the same top-weight reduction approach as TierZ's luck reforge modifier.
+- Modified pieces are raised to at least the listed equipment drop chance when the mob can drop that slot (current chance > 0); an existing higher chance is never lowered.
+- TierZ's built-in 100% mob modifier pass is suppressed on hostile mobs, so difficulty controls whether they receive modifiers at all. Mobs outside the hostile hierarchy keep TierZ's default behavior.
+- If TierZ's `entityItemModifier` option is disabled, this integration does not add mob gear (it respects the TierZ config).
+- Hostile mobs that load with no non-spectator player within 128 blocks are not given difficulty gear.
+- The integration is a soft dependency: `AdaptiveMixinPlugin` skips the TierZ mixins when `tiered` is absent, and the mob handler uses reflection for the TierZ API.
+
+**Netherite-ingot reforge floor.** Reforging with a netherite ingot guarantees at least **Epic** and never lowers the item below its current rarity. If the item's valid attribute pool cannot reach that floor (Epic or its current rarity, for example with a custom datapack that has a smaller rarity pool), the best available rarity is used instead. The floor is difficulty-independent, so it cannot be exploited by changing difficulty.
+
+> Build note: the project compiles against the TierZ 1.3.7 API because the 1.3.9 jar was built with a newer Loom version. Runtime behavior requires TierZ 1.3.9+ for the `tieredPending` mob pass; older versions keep TierZ's default mob modifiers and do not get the new mob-gear scaling.
 
 ### Legendary Gemstones (optional)
 
@@ -159,9 +182,9 @@ TierZ and Legendary Gemstones are both listed under `"suggests"` in `fabric.mod.
 | Minecraft | 1.21.1 |
 | Fabric Loader | ≥ 0.16.0 (built with 0.18.4) |
 | Fabric API | 0.116.8+1.21.1 |
-| Cardinal Components API | 6.1.3 (base + entity, bundled via jar-in-jar) |
+| Cardinal Components API | 6.1.3 (base + entity, bundled via jar-in-jar; no separate install needed) |
 | Java | 17+ |
-| TierZ (optional) | 1.3.7+ for 1.21.1 |
+| TierZ (optional) | 1.3.9+ for 1.21.1 (built against the 1.3.7 API) |
 | Legendary Gemstones (optional) | 1.21.1 build |
 
 ## Installation
@@ -193,14 +216,20 @@ src/main/java/com/neuromuser/adaptivedifficulty/
 ├── event/GemstoneDropHandler.java # Optional Legendary Gemstones geode drops
 ├── event/GemstoneMobSocketHandler.java # Optional gem socketing on mob gear
 ├── event/KillRateTracker.java     # Per-player kill-rate damping for Gemstones rewards
-├── mixin/                         # Damage, hunger, TierZ and XP-access mixins
+├── event/TieredMobGearHandler.java # Optional TierZ hostile mob gear scaling
+├── event/TieredContext.java        # Thread-local TierZ roll context
+├── event/TieredRarity.java         # TierZ rarity ranks
+├── mixin/                         # Damage, hunger, XP-access, plugin and mob accessor
+├── mixin/tiered/                  # TierZ attribute/reforge mixins
 └── network/                       # Cardinal Components player difficulty data
 ```
 
 ## Compatibility & safety notes
 
 - **Legendary Gemstones** is fully soft: its items are resolved through the registry, and no Gemstones classes are referenced anywhere.
-- **TierZ** is a `modCompileOnly` dependency used only by `TieredRarityMixin`; see the startup note in the TierZ section above.
+- **TierZ** is a soft dependency: `AdaptiveMixinPlugin` skips the TierZ mixins when `tiered` is absent, and `TieredMobGearHandler` uses reflection for the mob-gear API. Player anvil/reforge rerolls are not difficulty-scaled; only hostile mob gear and the netherite floor are affected.
+- TierZ's built-in hostile-mob modifier pass is suppressed so difficulty controls modifier presence; mobs outside the hostile hierarchy keep TierZ defaults.
+- The netherite reforge floor is difficulty-independent; it never downgrades an item below its current rarity unless the item's attribute pool cannot reach that rarity, in which case the best available rarity is used.
 - External items are resolved through the registry at use time, so mod-load order cannot cache a stale item reference.
 - Geode drops are intentionally limited to hostile mobs killed by players to avoid passive mob-farm exploits.
 - Geodes are capped at one per kill to keep progression predictable.

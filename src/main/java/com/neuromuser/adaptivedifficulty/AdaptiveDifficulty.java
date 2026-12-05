@@ -5,6 +5,7 @@
         import com.neuromuser.adaptivedifficulty.event.GemstoneDropHandler;
         import com.neuromuser.adaptivedifficulty.event.GemstoneMobSocketHandler;
         import com.neuromuser.adaptivedifficulty.event.KillRateTracker;
+        import com.neuromuser.adaptivedifficulty.event.TieredMobGearHandler;
         import com.neuromuser.adaptivedifficulty.mixin.LivingEntityAccessor;
         import net.fabricmc.api.ModInitializer;
         import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
@@ -42,6 +43,10 @@
                                 ServerTickEvents.END_SERVER_TICK.register(KillRateTracker::tick);
                                 ServerLifecycleEvents.SERVER_STOPPED.register(server -> KillRateTracker.clear());
                                 LOGGER.info("Legendary Gemstones detected - enabling difficulty-scaled geode drops and mob gemstone socketing");
+                        }
+                        if (FabricLoader.getInstance().isModLoaded("tiered")) {
+                                ServerEntityEvents.ENTITY_LOAD.register(TieredMobGearHandler::onEntityLoad);
+                                LOGGER.info("TierZ detected - enabling difficulty-scaled hostile mob gear");
                         }
                         LOGGER.info("Adaptive Difficulty initialized with {} difficulty levels", Difficulty.values().length);
                 }
