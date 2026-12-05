@@ -26,11 +26,12 @@
 - `event/KillRateTracker.java`: In-memory per-player 30-second hostile-kill window used to dampen Gemstones rewards during heavy farming.
 - `mixin/LivingEntityAccessor.java`: Accessor used to obtain a mob's dropped XP value.
 - `event/TieredMobGearHandler.java`: Optional TierZ integration — difficulty-scaled hostile mob gear and equipment drop chance (reflection-only; details below).
-- `event/TieredContext.java` & `event/TieredRarity.java`: Thread-local TierZ roll context and rarity ranking used by the TierZ mixins.
+- `event/TieredContext.java`, `event/TieredRarity.java`, `event/TieredReforgeData.java` & `event/TieredReforgeProfile.java`: Thread-local TierZ roll/reforge context, rarity ranking, the per-item pity counter, and the diamond/netherite/low pity curves used by the TierZ mixins.
 - `mixin/AdaptiveMixinPlugin.java`: Skips the TierZ mixins when `tiered` is absent.
 - `mixin/MobEntityAccessor.java`: Accessor for a mob's per-slot equipment drop chance.
-- `mixin/tiered/TieredAttributeMixin.java`: Rewrites TierZ weights for difficulty-scaled mob gear and the netherite reforge floor.
-- `mixin/tiered/TieredReforgeMixin.java`: Captures the netherite catalyst and sets the minimum reforge rarity.
+- `mixin/tiered/TieredAttributeMixin.java`: Applies per-item reforge pity and the netherite floor before TierZ's total weight is computed, and applies the total-preserving mob rarity buff at the final sort.
+- `mixin/tiered/TieredReforgeMixin.java`: Captures the netherite catalyst, sets the minimum reforge rarity, and increments/resets the per-item pity counter after a successful reforge.
+- `src/client/java/com/neuromuser/adaptivedifficulty/client/AdaptiveDifficultyClient.java`: Client-only `ItemTooltipCallback` that shows `Reforges: N/64`; registered through the `client` entrypoint.
 - Mixins are configured in `src/main/resources/adaptive-difficulty.mixins.json`; the config plugin gates `mixin.tiered.*` on `FabricLoader#isModLoaded("tiered")`.
 
 ## Coding & Compatibility Conventions
@@ -160,11 +161,66 @@
 - Netherite floor: **Epic** minimum, and `max(currentRarity, Epic)`; never a downgrade unless the item's attribute pool cannot reach that rarity, in which case the best available rarity is used. Difficulty-independent.
 - Do not reintroduce a difficulty-scaled player reforge path: it allowed rerolling for other players or switching to Nightmare to exploit the anvil.
 
+### Per-item reforge pity (must stay in sync with `TieredReforgeData` and `TieredReforgeProfile`)
+- **Storage:** `minecraft:custom_data` key `adaptive_difficulty_reforge_count`; capped at **64**.
+- **Increment:** only when `ReforgeScreenHandler#reforge` consumes the catalyst (slot 0 count decreases). A blocked or failed roll restores the old tier and consumes nothing, so it must not advance.
+- **Reset:** only on a **Unique** result; Legendary and lower keep the counter.
+- **Profile selection:** item id path starting with `netherite_` → `NETHERITE`; `diamond_` → `DIAMOND`; everything else (iron/below, bows, crossbows, tridents, shields, elytra, fishing rods) → `LOW`.
+- **Unique gating:** TierZ's reforge path adds +1 to every valid attribute, so zero-weight unique attributes enter at weight 1. `TieredAttributeMixin` removes that +1 and zeroes unique candidates below the profile's `uniqueStart`. This is deliberate: unique is a pity reward, not a baseline reforge result. Do not remove the gate without recomputing the tables and updating both docs.
+- **Weight scaling:** at counter > 0 the whole weight list is multiplied by `TieredReforgeProfile.WEIGHT_SCALE` (10) before bonuses are added, so fractional rates such as `+0.25` survive TierZ's integer weights. TierZ's normal `reforgeModifier` pass then runs on the scaled list.
+- **Injection order:** pity and floor are applied at the first `SortList.concurrentSort` (`At.ordinal = 0`), before TierZ computes the total. The final sort (`ordinal = 1`) re-applies the floor total-preservingly (needed for pools with two or fewer attributes, where TierZ skips the first sort) and applies the mob buff only. Never add pity at the final sort: the random index was already chosen from the earlier total.
+- **Mob buff:** `applyRarityBuff` divides the highest weights and then rescales the whole list to the pre-buff total, so the random index remains valid. It is total-preserving; do not replace it with a plain division at the final sort.
+- **Tooltip:** `AdaptiveDifficultyClient` (client entrypoint) shows `Reforges: N/64` in gray when the counter is above zero; lang key `tooltip.adaptive-difficulty.reforge_count`.
+
+All tables below assume TierZ's default reforge config and zero player luck.
+
+#### Diamond pity (strong)
+Per reroll: `+0.50 Epic`, `+1.00 Legendary`, `+0.25 Unique`; Unique starts at **35**.
+
+| Reforges already on item | Common | Uncommon | Rare | Epic | Legendary | Unique |
+|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 42.5% | 30.2% | 15.1% | 8.5% | 3.8% | 0.0% |
+| 20 | 33.4% | 23.6% | 11.7% | 13.8% | 17.5% | 0.0% |
+| 40 | 28.5% | 20.1% | 9.9% | 16.2% | 24.6% | 0.8% |
+| 50 | 25.9% | 18.3% | 9.0% | 17.3% | 27.4% | 2.1% |
+| 64 | 23.0% | 16.2% | 8.0% | 18.5% | 30.6% | 3.7% |
+
+- No Legendary/Unique in the first 20: **9.9%**; first 40: **0.10%**; first 64: effectively **0%**.
+- Expected reforges to first Legendary/Unique: **11.0**. No Unique in the first 64: **56.8%**.
+
+#### Netherite pity (mild)
+Per reroll: `+0.00 Epic`, `+0.10 Legendary`, `+0.10 Unique`; Unique starts at **50**. The Epic floor and no-downgrade rule are unchanged.
+
+| Reforges already on item | Epic start: Epic / Legendary / Unique | Legendary start: Legendary / Unique |
+|---:|---|---|
+| 0 | 66.7% / 33.3% / 0.0% | 100.0% / 0.0% |
+| 20 | 60.0% / 40.0% / 0.0% | 100.0% / 0.0% |
+| 40 | 52.9% / 47.1% / 0.0% | 100.0% / 0.0% |
+| 50 | 50.0% / 50.0% / 0.0% | 100.0% / 0.0% |
+| 55 | 47.4% / 49.7% / 2.9% | 94.4% / 5.6% |
+| 60 | 44.8% / 49.7% / 5.5% | 90.0% / 10.0% |
+| 64 | 43.1% / 49.5% / 7.4% | 86.9% / 13.1% |
+
+- The Epic rows are conditional on the item still being Epic. In normal play a fresh Epic item becomes Legendary almost immediately (the chance of staying Epic for 20 reforges is about 0.01%), so the Legendary rows are the practical curve; at 64 the real split is **86.9% Legendary / 13.1% Unique**.
+- No Unique in the first 64: **37.5%** from either starting rarity (a fresh Epic item upgrades long before Unique unlocks at 50). Expected first Unique: **63.2** reforges.
+
+#### Low-tier pity (consistency)
+Per reroll: `+0.25 Epic`, `+0.50 Legendary`, `+0.10 Unique`; Unique starts at **45**.
+
+| Reforges already on item | Epic | Legendary | Unique |
+|---:|---:|---:|---:|
+| 0 | 8.5% | 3.8% | 0.0% |
+| 20 | 11.4% | 11.4% | 0.0% |
+| 40 | 13.8% | 17.5% | 0.0% |
+| 50 | 15.1% | 18.3% | 0.4% |
+| 64 | 16.3% | 21.1% | 1.2% |
+
 ## Documentation Upkeep (MANDATORY)
 - Any change to features, integrations, commands, dependencies, architecture, or balance numbers MUST update **both** `AGENTS.md` and `README.md` in the same change.
 - Keep the drop-chance table above in sync with the constants in `GemstoneDropHandler`; docs must not drift from code.
 - Keep the socket chance/quality table in sync with `GemstoneMobSocketHandler`, and the multiplier table in sync with `KillRateTracker`.
 - Keep the TierZ mob gear table in sync with `TieredMobGearHandler` and `Difficulty#getTieredzRarityBuff`, and keep the netherite floor documented as Epic + no downgrade.
+- Keep the diamond/netherite/low pity tables in sync with `TieredReforgeProfile`, `TieredReforgeData` and the unique-gating logic in `TieredAttributeMixin`.
 - When TierZ's `tieredPending` field, reforge slot layout, or `SortList` call shape changes, update `TieredMobGearHandler`, `TieredReforgeMixin`, and `TieredAttributeMixin` together.
 - When adding a new optional integration, document its gating, its new files, and its `"suggests"` entry in `fabric.mod.json`.
 - When a command or permission changes, update the command table in `README.md` as well.
@@ -175,6 +231,9 @@
 - Confirm the geode drop table in the docs matches the constants in `GemstoneDropHandler`.
 - Confirm the socket table matches `GemstoneMobSocketHandler` and the multiplier table matches `KillRateTracker`.
 - Confirm the TierZ mob gear table matches `TieredMobGearHandler` and `Difficulty#getTieredzRarityBuff`.
+- Confirm the diamond/netherite/low pity tables match `TieredReforgeProfile` and `TieredReforgeData`, and that `TieredAttributeMixin` still removes TierZ's baseline +1 unique weight below `uniqueStart`.
+- Confirm the pity counter is stored under `adaptive_difficulty_reforge_count`, caps at 64, increments only on successful reforges, and resets only on Unique.
+- Confirm the jar contains the `client` entrypoint and `assets/adaptive-difficulty/lang/en_us.json`; start a dedicated server without TierZ and confirm the client tooltip class is not loaded.
 - Confirm the built jar contains `META-INF/jars/cardinal-components-base-*.jar` and `META-INF/jars/cardinal-components-entity-*.jar` so CCA stays bundled.
 - Confirm compiled `GemstoneMobSocketHandler`/`GemstoneDropHandler` classes contain no `name/modid` references (`javap -p -c ... | grep name/modid`), so the mod starts without Gemstones.
 - Confirm compiled `TieredMobGearHandler` and `AdaptiveMixinPlugin` classes contain no `draylar/tiered` references, and that `adaptive-difficulty.mixins.json` lists the plugin plus `tiered.TieredAttributeMixin`/`tiered.TieredReforgeMixin`.

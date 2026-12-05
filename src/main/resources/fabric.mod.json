@@ -17,6 +17,9 @@
     "main": [
       "com.neuromuser.adaptivedifficulty.AdaptiveDifficulty"
     ],
+    "client": [
+      "com.neuromuser.adaptivedifficulty.client.AdaptiveDifficultyClient"
+    ],
     "cardinal-components": [
       "com.neuromuser.adaptivedifficulty.network.AdaptiveComponents"
     ]

@@ -1,0 +1,63 @@
+package com.neuromuser.adaptivedifficulty.event;
+
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.component.type.NbtComponent;
+import net.minecraft.item.ItemStack;
+
+/**
+ * Per-item reforge pity counter. The counter lives in the item's
+ * {@code minecraft:custom_data} component so it survives closing the anvil,
+ * chunk unloads and item transfers.
+ *
+ * <p>The counter is intentionally capped: after {@link #MAX_PITY_COUNT}
+ * reforges the pity curve stops growing, so a single item cannot become an
+ * infinite Legendary/Unique generator.</p>
+ */
+public final class TieredReforgeData {
+
+    /** Custom-data key used by the tooltip and by {@code /data get}. */
+    public static final String COUNT_KEY = "adaptive_difficulty_reforge_count";
+
+    /** Maximum counter value that contributes to the pity curve. */
+    public static final int MAX_PITY_COUNT = 64;
+
+    private TieredReforgeData() {
+    }
+
+    /**
+     * Returns the item's pity counter, clamped to {@code 0..MAX_PITY_COUNT}.
+     * Missing or malformed custom data is treated as zero.
+     */
+    public static int getCount(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return 0;
+        }
+
+        NbtComponent customData = stack.get(DataComponentTypes.CUSTOM_DATA);
+        if (customData == null) {
+            return 0;
+        }
+
+        int count = customData.copyNbt().getInt(COUNT_KEY);
+        return Math.max(0, Math.min(MAX_PITY_COUNT, count));
+    }
+
+    /**
+     * Writes the pity counter. A value of zero removes the key so a plain item
+     * and a reset item look the same in {@code /data get}.
+     */
+    public static void setCount(ItemStack stack, int count) {
+        if (stack == null || stack.isEmpty()) {
+            return;
+        }
+
+        int clamped = Math.max(0, Math.min(MAX_PITY_COUNT, count));
+        NbtComponent.set(DataComponentTypes.CUSTOM_DATA, stack, nbt -> {
+            if (clamped <= 0) {
+                nbt.remove(COUNT_KEY);
+            } else {
+                nbt.putInt(COUNT_KEY, clamped);
+            }
+        });
+    }
+}
