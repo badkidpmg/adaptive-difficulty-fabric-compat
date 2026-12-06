@@ -57,7 +57,7 @@ Optional integration for TierZ. TierZ is not bundled; install **TierZ 1.3.9 or n
 
 **Anvil and reforge rerolls are difficulty-independent.** Difficulty never changes TierZ's random attribute weights for player reforges. Switching to Nightmare cannot be used to reroll better gear for yourself or other players.
 
-**Hostile mob gear scales with difficulty.** Hostile mobs that load within 128 blocks of a non-spectator player may receive TierZ modifiers, with higher chances and better rarity weights at higher difficulty. The roll is UUID-seeded, idempotent across chunk reloads, and respects TierZ's `entityItemModifier` option. **Full table:** [BALANCE.md §2](BALANCE.md#2-tierz-hostile-mob-gear).
+**Hostile mob gear scales with difficulty.** Hostile mobs that load within 128 blocks of a non-spectator player may receive TierZ modifiers, with higher chances and better rarity weights at higher difficulty. The roll is UUID-seeded, idempotent across chunk reloads, and respects TierZ's `entityItemModifier` option at runtime (no restart needed after toggling it). **Full table:** [BALANCE.md §2](BALANCE.md#2-tierz-hostile-mob-gear).
 
 **Reforge floor and guarantee.**
 - Netherite gear can only be reforged with a **netherite ingot** in the catalyst slot. That floor is **Rare** and never drops below the item's current rarity.
@@ -66,9 +66,9 @@ Optional integration for TierZ. TierZ is not bundled; install **TierZ 1.3.9 or n
 - **Unique is terminal.** A Unique item cannot be reforged: the button is darkened and disabled, the server-side reforge is blocked, and the counter resets to 0.
 - A blocked or failed roll consumes nothing and does not advance the counter. Old netherite counters are clamped to 7 prior successes, so legacy items are immediately guarantee-ready.
 
-**Per-item pity.** Every item stores its successful reforge count in `minecraft:custom_data` under `adaptive_difficulty_reforge_count`. The counter survives closing the anvil, chunk unloads and item transfers. Diamond gear starts growing its Unique chance after 35 successes (+0.12 percentage points each, capped at 3.5%); low-tier gear starts after 45 (+0.065 points, capped at 1.25%). Diamond/low pity is scaled ×10 internally so fractional per-reforge bonuses survive TierZ's integer weights. **Full tables and cumulative odds:** [BALANCE.md §3](BALANCE.md#3-tierz-player-reforge).
+**Per-item pity.** Every item stores its successful reforge count in `minecraft:custom_data` under `adaptive_difficulty_reforge_count`. The counter survives closing the anvil, chunk unloads and item transfers. Diamond gear has a **0.5%** Unique chance from the first reforge, ramping on a power-5 curve to a **guaranteed Unique on the 100th successful reforge**; low-tier gear starts at **0.1%** and follows a power-6 ramp to the same 100-success guarantee. The tooltip and panel show `N/100` for those profiles. Diamond/low pity is scaled ×10 internally so fractional per-reforge bonuses survive TierZ's integer weights. **Full tables and cumulative odds:** [BALANCE.md §3](BALANCE.md#3-tierz-player-reforge).
 
-**Reforge odds panel.** On the TierZ reforge screen only, a side panel shows the current item's prior reforges, the active floor and catalyst, and the approximate odds for each rarity on the next reforge. It is labelled approximate because it models TierZ's default weights without luck or LevelZ bonuses. Unique items show a locked message.
+**Reforge odds panel.** On the TierZ reforge screen only, a side panel shows the current item's prior reforges, the active floor and catalyst, and the approximate odds for each rarity on the next reforge. It is labelled approximate because it models TierZ's default weights without luck or LevelZ bonuses. Unique items show a locked message. Press **O** (rebindable under Controls → Adaptive Difficulty) to hide or show the panel; this is a generic escape hatch for recipe-viewer panels such as EMI or JEI that share the screen. The panel is client-side only.
 
 > Build note: the project compiles against the TierZ 1.3.7 API because the 1.3.9 jar was built with a newer Loom version. Runtime behavior requires **TierZ 1.3.9+** for the `tieredPending` mob pass and `isReforgeReady`. Older TierZ versions are unsupported and may fail during mixin application, so install 1.3.9 or newer.
 
@@ -91,8 +91,9 @@ The integration is a soft dependency: no Gemstones classes are referenced at com
 - Items are resolved at runtime through `Registries.ITEM` with `Identifier.of("gemstones", "stone_geode" | "deepslate_geode")`; unavailable items are skipped safely.
 - Drops spawn as normal `ItemEntity`s at the mob's death position with the default pickup delay.
 - Deepslate is rolled first; stone is only rolled if deepslate did not drop, so a kill yields **at most one geode**.
+- A geode also drops **vanilla amethyst shards**: 1/2/3 for Normal/Hard/Nightmare with a stone geode, plus 1 with a deepslate geode. This keeps combat a viable source of the reforge catalyst without changing Legendary Gemstones.
 
-**Drop chances:** 0% at Peaceful/Easy, rising to 15% stone and 7% deepslate at Nightmare. **Full table:** [BALANCE.md §4.1](BALANCE.md#41-geode-drops).
+**Drop chances:** 0% at Peaceful/Easy, rising to 15% stone and 7% deepslate at Nightmare. **Full tables:** [BALANCE.md §4.1](BALANCE.md#41-geode-drops).
 
 - **Looting:** deepslate chance is multiplied by `1 + 0.25 × level` (equipped gear counts, via `EnchantmentHelper.getEquipmentLevel`) and capped at 20%.
 - **Farm damping:** both chances are multiplied by the [kill-rate multiplier](#kill-rate-farm-damping) after the Looting bonus and the 20% cap.
@@ -112,7 +113,7 @@ The integration is a soft dependency: no Gemstones classes are referenced at com
 
 **Socket chances:** 0% at Peaceful/Easy, 5/10/15% at Normal/Hard/Nightmare. Nightmare can socket two items and rolls better qualities, with an extra elite pool. **Full table:** [BALANCE.md §4.2](BALANCE.md#42-mob-gemstone-socketing).
 
-- **Eligible gear:** mainhand swords (MELEE), bows/crossbows (RANGED), and armor pieces (ARMOR). Axes, tridents and empty hands are skipped; the mainhand is socketed first, then a random armor piece.
+- **Eligible gear:** mainhand swords (MELEE), bows/crossbows (RANGED), and armor pieces (ARMOR). Axes, tridents and empty hands are skipped; the mainhand is socketed first, then a random armor piece. A mob with no eligible gear (for example a bare `/summon zombie`) has nothing to socket, so use a naturally geared mob or summon one with a sword/armor when testing. The roll is UUID-seeded and only 15% at Nightmare; the [Gemstones deep dive](docs/integrations/legendary-gemstones.md#troubleshooting-a-no-gems-test) has a fixed-UUID summon that always passes for a deterministic check.
 - **Gem pools:**
   - Sword: OPAL (attack damage).
   - Bow/crossbow: PYRITE (arrow damage), ZIRCON (projectile speed), OPAL (projectile speed).

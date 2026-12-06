@@ -87,6 +87,12 @@ Source: `event/GemstoneDropHandler.java`. Table:
 - **Drop spawn:** `new ItemEntity(ServerWorld, entity.getX(),
   entity.getY() + 0.25, entity.getZ(), new ItemStack(item))`, then
   `setToDefaultPickupDelay()` and `ServerWorld#spawnEntity`.
+- **Amethyst shards:** a geode also spawns vanilla `minecraft:amethyst_shard`
+  as a separate `ItemEntity`: 1/2/3 for Normal/Hard/Nightmare with a stone
+  geode, plus 1 with a deepslate geode. Peaceful/Easy still drop nothing.
+  The shard count is fixed once a geode drops; farm damping reduces the geode
+  chance and therefore the expected shard yield. This is a vanilla item, not a
+  Gemstones item, so no upstream change is required.
 - **Ordering:** deepslate is rolled first; stone is only rolled if deepslate
   did not drop, so a kill yields at most one geode.
 - **Looting:** deepslate is multiplied by `1 + 0.25 * level` via
@@ -141,6 +147,42 @@ Source: `event/GemstoneMobSocketHandler.java`. Table:
   warning and skip that item/mob instead of crashing.
 - **Tuning:** all balance constants live at the top of
   `GemstoneMobSocketHandler`.
+
+### Troubleshooting a "no gems" test
+
+The handler can only socket gear that already exists. A bare
+`/summon zombie` has **no mainhand weapon and no armor**, so it has no socket
+targets at all. The same applies to any mob whose equipment is empty at
+`ENTITY_LOAD`. Use a naturally spawned, geared mob, or summon one with gear:
+
+```mcfunction
+/summon zombie ~ ~ ~ {HandItems:[{id:"minecraft:iron_sword",count:1},{}],ArmorItems:[{id:"minecraft:iron_boots",count:1},{id:"minecraft:iron_leggings",count:1},{id:"minecraft:iron_chestplate",count:1},{id:"minecraft:iron_helmet",count:1}]}
+```
+
+The roll is also UUID-seeded and only **15%** at Nightmare (plus the
+Nightmare second-item roll), so a handful of mobs can legitimately produce no
+gems. Check several mobs, and confirm the target has a sword, bow, crossbow or
+armor piece. Geodes use a separate kill-time roll (15% stone / 5–7% deepslate
+at Nightmare), which is why a small test can see geodes without seeing gems.
+
+For a deterministic client check, summon a mob with this UUID: the handler's
+seed is `msb ^ lsb = 4096`, and `new Random(4096).nextFloat()` is about
+`0.0979`, which passes the 15% Nightmare roll.
+
+```mcfunction
+/summon zombie ~ ~ ~ {UUID:[I;0,0,0,4096],HandItems:[{id:"minecraft:iron_sword",count:1},{}],ArmorItems:[{},{},{},{id:"minecraft:iron_helmet",count:1}],PersistenceRequired:1b,NoAI:1b,Silent:1b}
+```
+
+Then run `execute as @e[type=zombie] run data get entity @s`; the sword must
+show a non-`EMPTY` `gemstoneType`. The dedicated-server harness uses this
+fixed UUID in `run-mob-sockets.sh`. A separate 24-mob random-UUID run produced
+3 socketed items, confirming the ordinary 15% path.
+
+The reflection path was verified against the installed
+`gemstones-1.21.1-1.1.6b` jar: `getGemstones`, `getFirstEmptySlotIndex` and
+`setGemstoneByIndex` all match the expected signatures. `getFirstEmptySlotIndex`
+initializes the socket component for valid gear, so plain summoned iron gear
+works without a prior Jewelry Table step.
 
 ### Deliberate exclusions
 

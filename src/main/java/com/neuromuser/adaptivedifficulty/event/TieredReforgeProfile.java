@@ -23,15 +23,20 @@ public enum TieredReforgeProfile {
      * Rare floor and never allows a downgrade; the 8th successful reforge is a
      * guaranteed Unique. The counter stores prior successes, capped at 7.
      */
-    NETHERITE(0.0, 0.0, 0, 0, 0.0, 0.0, 7, 8),
+    NETHERITE(0.0, 0.0, 0, 0.0, 1.0, 7, 7, 8),
 
-    /** Diamond gear is the main target of the pity system. */
-    DIAMOND(0.50, 1.00, TieredReforgeData.MAX_PITY_COUNT, 35, 0.0012, 0.035,
-            TieredReforgeData.MAX_PITY_COUNT, TieredReforgeData.MAX_PITY_COUNT),
+    /**
+     * Diamond gear is the main target of the pity system. Unique starts at a
+     * small base chance and ramps steeply to a guaranteed Unique on the 100th
+     * successful reforge (99 prior successes).
+     */
+    DIAMOND(0.50, 1.00, 99, 0.005, 5.0, 99, 99, 100),
 
-    /** Everything else, kept for consistency at a gentler rate. */
-    LOW(0.25, 0.50, TieredReforgeData.MAX_PITY_COUNT, 45, 0.00065, 0.0125,
-            TieredReforgeData.MAX_PITY_COUNT, TieredReforgeData.MAX_PITY_COUNT);
+    /**
+     * Everything else. Unique starts lower and ramps more slowly, but shares
+     * the 100-success guarantee so every repairable item has an endgame.
+     */
+    LOW(0.25, 0.50, 99, 0.001, 6.0, 99, 99, 100);
 
     /** TierZ weights are integers; scale them for sub-point pity granularity. */
     public static final int WEIGHT_SCALE = 10;
@@ -39,21 +44,21 @@ public enum TieredReforgeProfile {
     private final double epicPerReroll;
     private final double legendaryPerReroll;
     private final int bonusCap;
-    private final int uniqueStart;
-    private final double uniquePerReroll;
-    private final double uniqueCap;
+    private final double uniqueBase;
+    private final double uniqueExponent;
+    private final int uniqueGuarantee;
     private final int pityCap;
     private final int displayMax;
 
     TieredReforgeProfile(double epicPerReroll, double legendaryPerReroll,
-                         int bonusCap, int uniqueStart, double uniquePerReroll,
-                         double uniqueCap, int pityCap, int displayMax) {
+                         int bonusCap, double uniqueBase, double uniqueExponent,
+                         int uniqueGuarantee, int pityCap, int displayMax) {
         this.epicPerReroll = epicPerReroll;
         this.legendaryPerReroll = legendaryPerReroll;
         this.bonusCap = bonusCap;
-        this.uniqueStart = uniqueStart;
-        this.uniquePerReroll = uniquePerReroll;
-        this.uniqueCap = uniqueCap;
+        this.uniqueBase = uniqueBase;
+        this.uniqueExponent = uniqueExponent;
+        this.uniqueGuarantee = uniqueGuarantee;
         this.pityCap = pityCap;
         this.displayMax = displayMax;
     }
@@ -107,20 +112,22 @@ public enum TieredReforgeProfile {
     }
 
     /**
-     * Exact Unique share for the next reforge. For netherite this is the
-     * linear 8-reforge guarantee ({@code 0/7 ... 7/7}). For diamond and low
-     * tiers the curve starts after {@link #getUniqueStart()} successes and is
-     * capped so the floor cannot turn every item into a Unique generator.
+     * Exact Unique share for the next reforge.
+     *
+     * <p>Netherite uses the linear 8-reforge guarantee ({@code 0/7 ... 7/7}).
+     * Diamond and low tiers start at a small base chance and follow a
+     * polynomial ramp to a guaranteed Unique on the 100th successful reforge.
+     * The base chance means a fresh item can roll Unique; it is deliberately
+     * small so the early game is not flooded with Unique gear.</p>
      */
     public double getUniqueFraction(int reforgeCount) {
         int effectiveCount = Math.max(0, Math.min(pityCap, reforgeCount));
-        if (this == NETHERITE) {
-            return effectiveCount / 7.0;
+        if (effectiveCount >= uniqueGuarantee) {
+            return 1.0;
         }
-        if (effectiveCount < uniqueStart) {
-            return 0.0;
-        }
-        return Math.min(uniqueCap, uniquePerReroll * (effectiveCount - uniqueStart));
+        double progress = (double) effectiveCount / uniqueGuarantee;
+        return Math.min(1.0,
+                uniqueBase + (1.0 - uniqueBase) * Math.pow(progress, uniqueExponent));
     }
 
     /**
@@ -164,9 +171,9 @@ public enum TieredReforgeProfile {
         return displayMax;
     }
 
-    /** Unique threshold for the diamond/low curves (0 for netherite). */
-    public int getUniqueStart() {
-        return uniqueStart;
+    /** Prior successes at which the next reforge is guaranteed Unique. */
+    public int getUniqueGuarantee() {
+        return uniqueGuarantee;
     }
 
     /** Whether Epic/Legendary relative bonuses are used for this profile. */

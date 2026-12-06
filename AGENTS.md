@@ -236,7 +236,8 @@ Required commands:
 The suite must end with `[test] ALL TESTS PASSED`. It covers the jar structure,
 CCA bundling, mixin config/plugin, client entrypoint, lang keys, reforge curve
 anchors, soft-dependency constant pools, reforge injection targets, TierZ
-startup with and without the mod, and the mob-gear balance. See
+startup with and without the mod, the mob-gear balance, suppression when
+`entityItemModifier=false`, and deterministic Gemstones socketing. See
 [`docs/verification.md`](docs/verification.md) for the full static checklist.
 
 - Resolve compiler warnings and mixin refmap errors before finishing.
@@ -274,12 +275,12 @@ startup with and without the mod, and the mob-gear balance. See
 - **First sort only runs when `reforge && poolSize > 2`.** Small pools need
   the total-preserving floor at the final sort; do not assume the first sort
   always ran.
-- **TierZ adds `+1` to every valid reforge attribute.** Unique must be
-  explicitly zeroed below its threshold, or every item gets a baseline Unique
-  chance.
+- **TierZ adds `+1` to every valid reforge attribute.** The baseline Unique
+  weight must be removed for non-Unique items; the absolute final pass then
+  sets the profile's exact share, including the diamond/low base chance.
 - **Use the profile cap, not the storage cap, for curves.**
-  `TieredReforgeData.MAX_PITY_COUNT` is 64 for backward compatibility;
-  netherite's effective cap is 7.
+  `TieredReforgeData.MAX_PITY_COUNT` is 100; netherite's effective cap is 7
+  and diamond/low stop at 99 (the 100th success is guaranteed Unique).
 - **Old counts must remain guarantee-ready.** Clamp at read time; do not
   "normalize" stored legacy values only on load, because items in inventories
   may not be revisited.

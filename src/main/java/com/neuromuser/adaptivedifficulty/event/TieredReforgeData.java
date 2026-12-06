@@ -12,9 +12,9 @@ import net.minecraft.item.ItemStack;
  * <p>This storage cap only bounds the custom-data value. The active curve cap
  * comes from {@link TieredReforgeProfile#getPityCap()}: netherite stores at
  * most 7 prior successes (the 8th is guaranteed Unique), while diamond and
- * low-tier gear stop growing at {@link #MAX_PITY_COUNT}. Old netherite counts
- * from earlier versions are clamped at read time and are immediately
- * guarantee-ready.</p>
+ * low-tier gear store at most 99 prior successes (the 100th is guaranteed
+ * Unique). Old counts from earlier versions are clamped at read time and are
+ * immediately guarantee-ready.</p>
  */
 public final class TieredReforgeData {
 
@@ -22,7 +22,7 @@ public final class TieredReforgeData {
     public static final String COUNT_KEY = "adaptive_difficulty_reforge_count";
 
     /** Maximum value the custom-data field can store. */
-    public static final int MAX_PITY_COUNT = 64;
+    public static final int MAX_PITY_COUNT = 100;
 
     private TieredReforgeData() {
     }

@@ -77,8 +77,8 @@ Sources: `event/TieredReforgeProfile.java`, `event/TieredReforgeMath.java`,
 | Profile | Items | Floor | Catalyst | Unique behaviour | Counter cap | Display |
 |---|---|---|---|---|---|---|
 | Netherite | item id starts with `netherite_` | `max(Rare, current rarity)` with a netherite ingot; none without one | Netherite ingot | `N/7` per prior success; 8th success guaranteed | 7 prior successes | `N/8` |
-| Diamond | item id starts with `diamond_` | `max(Common, current - 1)` | Diamond (or datapack base item) | Starts after **35** prior successes; **+0.12 percentage points** per success; cap **3.5%** | 64 | `N/64` |
-| Low | everything else | `max(Common, current - 1)` | Repair material (or datapack base item) | Starts after **45** prior successes; **+0.065 percentage points** per success; cap **1.25%** | 64 | `N/64` |
+| Diamond | item id starts with `diamond_` | `max(Common, current - 1)` | Diamond (or datapack base item) | Starts at **0.5%**; power-5 ramp to **100% on the 100th success** | 99 prior successes | `N/100` |
+| Low | everything else | `max(Common, current - 1)` | Repair material (or datapack base item) | Starts at **0.1%**; power-6 ramp to **100% on the 100th success** | 99 prior successes | `N/100` |
 
 - **Worst-case drop:** diamond and low-tier items can lose at most **one
   rarity level** per reforge.
@@ -102,10 +102,17 @@ Sources: `event/TieredReforgeProfile.java`, `event/TieredReforgeMath.java`,
   sort the mixin allocates an exact share of the already-chosen total to
   Unique and rescales the non-Unique weights so the total is unchanged. This
   is why the one-level floor cannot amplify the Unique chance.
+- **No Unique dead zone:** diamond and low-tier items have a small Unique
+  chance from the first reforge. The base is **0.5%** for diamond gear and
+  **0.1%** for low-tier gear; it is not gated behind a success threshold. If a
+  small pool cannot represent the base share exactly, the final-sort
+  allocator keeps at least one Unique weight (an already-Legendary low-tier
+  item therefore shows about **0.2%** rather than 0.0%).
 - **Old counters:** values above the profile cap are clamped at read time. A
   legacy netherite count of 30 is therefore treated as 7 prior successes and
-  the next reforge is guaranteed Unique. The stored custom-data value still
-  caps at 64.
+  the next reforge is guaranteed Unique; a legacy diamond/low count of 100 is
+  treated as 99 prior successes and is also guarantee-ready. The stored
+  custom-data value still caps at 100.
 - **Counter storage:** `minecraft:custom_data` key
   `adaptive_difficulty_reforge_count`. It survives closing the anvil, chunk
   unloads and item transfers. Only a successful reforge (catalyst consumed)
@@ -175,91 +182,113 @@ Unique chance is `N/7`.
 
 ### 3.3 Diamond
 
-Curve: Epic `+0.50`, Legendary `+1.00` weight per prior success (scaled ×10 in
-integer weights). Unique starts after 35 successes at **+0.12 percentage
-points** each, capped at **3.5%**. The one-level floor applies.
+Curve: Epic `+0.50`, Legendary `+1.00` weight per prior success (scaled ×10
+in integer weights). Unique starts at **0.5%** on a fresh item and follows a
+power-5 ramp to **100% on the 100th successful reforge** (99 prior
+successes). The one-level floor applies.
 
 **Fresh item, current rarity none**
 
 | Reforges already on item | Common | Uncommon | Rare | Epic | Legendary | Unique |
 |---:|---:|---:|---:|---:|---:|---:|
-| 0 | 42.5% | 30.2% | 15.1% | 8.5% | 3.8% | 0.0% |
-| 10 | 37.5% | 26.5% | 13.1% | 11.4% | 11.4% | 0.0% |
-| 20 | 33.4% | 23.6% | 11.7% | 13.8% | 17.5% | 0.0% |
-| 30 | 30.8% | 21.8% | 10.7% | 16.1% | 20.6% | 0.0% |
-| 40 | 28.5% | 20.1% | 9.9% | 16.2% | 24.6% | 0.6% |
-| 50 | 26.0% | 18.3% | 9.0% | 17.3% | 27.5% | 1.8% |
-| 64 | 23.0% | 16.3% | 8.0% | 18.5% | 30.7% | 3.5% |
+| 0 | 42.6% | 30.0% | 14.8% | 8.4% | 3.7% | 0.5% |
+| 10 | 37.4% | 26.3% | 13.0% | 11.4% | 11.4% | 0.5% |
+| 20 | 33.3% | 23.5% | 11.6% | 13.8% | 17.4% | 0.5% |
+| 30 | 30.5% | 21.6% | 10.7% | 16.0% | 20.4% | 0.8% |
+| 40 | 28.2% | 19.9% | 9.8% | 16.1% | 24.4% | 1.6% |
+| 50 | 25.5% | 18.0% | 8.9% | 16.9% | 26.9% | 3.8% |
+| 60 | 22.4% | 15.8% | 7.8% | 17.2% | 28.2% | 8.6% |
+| 70 | 18.4% | 14.5% | 6.4% | 15.9% | 26.8% | 18.1% |
+| 80 | 13.7% | 10.8% | 4.8% | 13.2% | 22.7% | 34.8% |
+| 90 | 7.5% | 5.9% | 2.6% | 7.9% | 13.8% | 62.3% |
+| 99 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
 
-**Current Legendary item (one-level floor keeps it at Epic or better)**
+**Current Legendary item**
 
 | Reforges already on item | Common | Uncommon | Rare | Epic | Legendary | Unique |
 |---:|---:|---:|---:|---:|---:|---:|
-| 0 | 0.0% | 0.0% | 0.0% | 66.7% | 33.3% | 0.0% |
-| 10 | 0.0% | 0.0% | 0.0% | 50.0% | 50.0% | 0.0% |
-| 20 | 0.0% | 0.0% | 0.0% | 44.2% | 55.8% | 0.0% |
-| 30 | 0.0% | 0.0% | 0.0% | 41.4% | 58.6% | 0.0% |
-| 40 | 0.0% | 0.0% | 0.0% | 39.4% | 60.0% | 0.6% |
-| 50 | 0.0% | 0.0% | 0.0% | 37.9% | 60.3% | 1.8% |
-| 64 | 0.0% | 0.0% | 0.0% | 36.3% | 60.2% | 3.5% |
-
-**Cumulative result after N successful reforges (fresh item)**
+| 0 | 0.0% | 0.0% | 0.0% | 66.5% | 33.1% | 0.4% |
+| 10 | 0.0% | 0.0% | 0.0% | 49.9% | 49.6% | 0.5% |
+| 20 | 0.0% | 0.0% | 0.0% | 43.9% | 55.6% | 0.5% |
+| 30 | 0.0% | 0.0% | 0.0% | 41.0% | 58.2% | 0.8% |
+| 40 | 0.0% | 0.0% | 0.0% | 39.1% | 59.3% | 1.6% |
+| 50 | 0.0% | 0.0% | 0.0% | 37.2% | 59.0% | 3.8% |
+| 60 | 0.0% | 0.0% | 0.0% | 34.6% | 56.7% | 8.6% |
+| 70 | 0.0% | 0.0% | 0.0% | 30.5% | 51.4% | 18.1% |
+| 80 | 0.0% | 0.0% | 0.0% | 24.1% | 41.2% | 34.8% |
+| 90 | 0.0% | 0.0% | 0.0% | 13.7% | 24.0% | 62.3% |
+| 99 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
 
 | Reforges attempted | Common | Uncommon | Rare | Epic | Legendary | Unique (locked) |
 |---:|---:|---:|---:|---:|---:|---:|
-| 10 | 11.2% | 15.9% | 18.1% | 27.9% | 26.9% | 0.0% |
-| 20 | 4.7% | 8.5% | 13.3% | 32.7% | 40.8% | 0.0% |
-| 30 | 2.5% | 5.4% | 10.8% | 33.9% | 47.5% | 0.0% |
-| 40 | 1.6% | 3.6% | 8.5% | 33.9% | 51.2% | 1.2% |
-| 50 | 0.9% | 2.3% | 6.3% | 30.4% | 48.3% | 11.9% |
-| 64 | 0.3% | 1.0% | 3.5% | 21.2% | 35.0% | 38.9% |
+| 10 | 10.7% | 15.2% | 17.2% | 26.5% | 25.5% | 4.9% |
+| 20 | 4.3% | 7.7% | 12.0% | 29.5% | 36.9% | 9.6% |
+| 30 | 2.1% | 4.6% | 9.2% | 28.7% | 40.4% | 15.0% |
+| 40 | 1.2% | 2.8% | 6.6% | 26.2% | 39.7% | 23.4% |
+| 50 | 0.6% | 1.5% | 4.3% | 20.8% | 32.9% | 40.0% |
+| 60 | 0.2% | 0.6% | 2.0% | 11.6% | 19.0% | 66.5% |
+| 70 | 0.0% | 0.1% | 0.5% | 3.1% | 5.1% | 91.1% |
+| 80 | 0.0% | 0.0% | 0.0% | 0.2% | 0.3% | 99.5% |
+| 90 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
+| 100 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
 
-- Expected first Legendary/Unique: **8.58** reforges; **97.05%** by 20.
-- Expected first Unique: **77.7** reforges; **38.90%** by 64.
+Expected first Legendary/Unique: **8.35**; P(by 20): **97.33%**.
+Expected first Unique: **50.5**; P(Unique by 50): **39.96%**; P(Unique by 100): **100.00%**.
 
 ### 3.4 Low tier
 
-Curve: Epic `+0.25`, Legendary `+0.50` weight per prior success (scaled ×10 in
-integer weights). Unique starts after 45 successes at **+0.065 percentage
-points** each, capped at **1.25%**. The one-level floor applies.
+Curve: Epic `+0.25`, Legendary `+0.50` weight per prior success (scaled ×10
+in integer weights). Unique starts at **0.1%** and follows a power-6 ramp to
+**100% on the 100th successful reforge** (99 prior successes). The
+one-level floor applies.
 
 **Fresh item, current rarity none**
 
 | Reforges already on item | Common | Uncommon | Rare | Epic | Legendary | Unique |
 |---:|---:|---:|---:|---:|---:|---:|
-| 0 | 42.5% | 30.2% | 15.1% | 8.5% | 3.8% | 0.0% |
-| 10 | 40.0% | 28.2% | 13.9% | 10.0% | 7.8% | 0.0% |
-| 20 | 37.5% | 26.5% | 13.1% | 11.4% | 11.4% | 0.0% |
-| 30 | 35.4% | 25.0% | 12.3% | 12.7% | 14.6% | 0.0% |
-| 40 | 33.4% | 23.6% | 11.7% | 13.8% | 17.5% | 0.0% |
-| 50 | 32.3% | 22.8% | 11.2% | 15.1% | 18.3% | 0.3% |
-| 64 | 29.9% | 21.1% | 10.4% | 16.3% | 21.1% | 1.2% |
+| 0 | 42.7% | 30.2% | 14.9% | 8.4% | 3.7% | 0.1% |
+| 10 | 39.9% | 28.2% | 13.9% | 10.0% | 7.8% | 0.1% |
+| 20 | 37.4% | 26.5% | 13.1% | 11.4% | 11.4% | 0.1% |
+| 30 | 35.3% | 24.9% | 12.3% | 12.7% | 14.6% | 0.2% |
+| 40 | 33.3% | 23.5% | 11.6% | 13.8% | 17.4% | 0.5% |
+| 50 | 31.9% | 22.4% | 11.1% | 14.9% | 18.0% | 1.8% |
+| 60 | 29.2% | 20.7% | 10.2% | 15.3% | 19.5% | 5.1% |
+| 70 | 26.2% | 18.5% | 9.1% | 13.6% | 20.0% | 12.6% |
+| 80 | 20.7% | 14.6% | 7.2% | 11.8% | 17.8% | 27.9% |
+| 90 | 12.0% | 8.5% | 4.2% | 7.4% | 11.5% | 56.5% |
+| 99 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
 
-**Current Legendary item (one-level floor keeps it at Epic or better)**
+**Current Legendary item**
 
 | Reforges already on item | Common | Uncommon | Rare | Epic | Legendary | Unique |
 |---:|---:|---:|---:|---:|---:|---:|
-| 0 | 0.0% | 0.0% | 0.0% | 66.7% | 33.3% | 0.0% |
-| 10 | 0.0% | 0.0% | 0.0% | 56.0% | 44.0% | 0.0% |
-| 20 | 0.0% | 0.0% | 0.0% | 50.0% | 50.0% | 0.0% |
-| 30 | 0.0% | 0.0% | 0.0% | 46.4% | 53.6% | 0.0% |
-| 40 | 0.0% | 0.0% | 0.0% | 44.2% | 55.8% | 0.0% |
-| 50 | 0.0% | 0.0% | 0.0% | 42.3% | 57.4% | 0.3% |
-| 64 | 0.0% | 0.0% | 0.0% | 40.4% | 58.3% | 1.2% |
-
-**Cumulative result after N successful reforges (fresh item)**
+| 0 | 0.0% | 0.0% | 0.0% | 66.7% | 33.1% | 0.2% |
+| 10 | 0.0% | 0.0% | 0.0% | 55.8% | 44.0% | 0.1% |
+| 20 | 0.0% | 0.0% | 0.0% | 49.9% | 50.0% | 0.1% |
+| 30 | 0.0% | 0.0% | 0.0% | 46.4% | 53.4% | 0.2% |
+| 40 | 0.0% | 0.0% | 0.0% | 43.9% | 55.6% | 0.5% |
+| 50 | 0.0% | 0.0% | 0.0% | 41.9% | 56.4% | 1.8% |
+| 60 | 0.0% | 0.0% | 0.0% | 39.3% | 55.7% | 5.0% |
+| 70 | 0.0% | 0.0% | 0.0% | 35.3% | 52.1% | 12.6% |
+| 80 | 0.0% | 0.0% | 0.0% | 28.6% | 43.5% | 27.9% |
+| 90 | 0.0% | 0.0% | 0.0% | 17.0% | 26.5% | 56.5% |
+| 99 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
 
 | Reforges attempted | Common | Uncommon | Rare | Epic | Legendary | Unique (locked) |
 |---:|---:|---:|---:|---:|---:|---:|
-| 10 | 14.8% | 20.4% | 20.9% | 24.9% | 18.9% | 0.0% |
-| 20 | 9.3% | 14.3% | 17.9% | 29.6% | 28.9% | 0.0% |
-| 30 | 6.0% | 10.3% | 15.2% | 32.1% | 36.4% | 0.0% |
-| 40 | 4.2% | 7.9% | 13.0% | 33.3% | 41.6% | 0.0% |
-| 50 | 3.1% | 6.2% | 11.3% | 33.6% | 45.2% | 0.6% |
-| 64 | 1.9% | 4.2% | 9.0% | 30.5% | 43.7% | 10.6% |
+| 10 | 14.6% | 20.2% | 20.7% | 24.7% | 18.7% | 1.0% |
+| 20 | 9.1% | 14.0% | 17.5% | 29.0% | 28.4% | 2.1% |
+| 30 | 5.7% | 10.0% | 14.8% | 31.1% | 35.1% | 3.3% |
+| 40 | 4.0% | 7.4% | 12.1% | 31.2% | 39.1% | 6.2% |
+| 50 | 2.6% | 5.3% | 9.7% | 28.8% | 38.7% | 14.9% |
+| 60 | 1.5% | 3.2% | 6.7% | 21.4% | 30.0% | 37.3% |
+| 70 | 0.5% | 1.2% | 2.6% | 9.3% | 13.7% | 72.7% |
+| 80 | 0.0% | 0.1% | 0.3% | 1.2% | 1.8% | 96.6% |
+| 90 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
+| 100 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
 
-- Expected first Legendary/Unique: **10.23** reforges; **91.33%** by 20.
-- Expected first Unique: **133.6** reforges; **10.59%** by 64.
+Expected first Legendary/Unique: **10.16**; P(by 20): **91.53%**.
+Expected first Unique: **62.1**; P(Unique by 50): **14.92%**; P(Unique by 100): **100.00%**.
 
 ### 3.5 Model assumptions and reproduction
 
@@ -281,6 +310,8 @@ The model assumes:
 - Netherite rows use a netherite ingot in slot 0. Diamond and low-tier rows use
   their own repair material; a netherite ingot is not a supported catalyst for
   those profiles.
+- Diamond and low-tier rows include the base Unique chance at count 0 and the
+  100-success guarantee; netherite keeps the 8-success guarantee.
 - A Unique result is terminal and locked on the next reforge.
 
 Real gameplay can differ slightly: the client odds panel is labelled
@@ -311,6 +342,19 @@ Sources: `event/GemstoneDropHandler.java`,
   counts) and caps it at 20%.
 - Farm damping multiplies both final chances after the Looting bonus and cap.
 - Only hostile mobs killed directly by a player are eligible.
+- A geode also drops vanilla amethyst shards, so combat remains a viable
+  source of the reforge catalyst:
+
+| Difficulty | Shards with a stone geode | Shards with a deepslate geode |
+|---|---:|---:|
+| Peaceful | 0 | 0 |
+| Easy | 0 | 0 |
+| Normal | 1 | 2 |
+| Hard | 2 | 3 |
+| Nightmare | 3 | 4 |
+
+The shard count is fixed once a geode drops. Farm damping still reduces the
+geode chance, so it also reduces the expected shard yield.
 
 ### 4.2 Mob gemstone socketing
 

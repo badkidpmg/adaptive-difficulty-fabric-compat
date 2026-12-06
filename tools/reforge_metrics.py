@@ -11,6 +11,10 @@ The model mirrors the actual runtime pipeline:
    rescales the non-Unique weights so the total is unchanged.
 5. A Unique result is terminal and locked.
 
+Diamond and low-tier items start with a small Unique chance and ramp to a
+guaranteed Unique on the 100th successful reforge. Netherite keeps its 7/7
+linear guarantee (the 8th success is Unique).
+
 Keep the constants below in sync with TieredReforgeProfile and
 TieredReforgeData. Run from the repository root:
 
@@ -30,15 +34,16 @@ RARE = 2
 
 
 class Profile:
-    def __init__(self, name, epic, legendary, bonus_cap, unique_start,
-                 unique_rate, unique_cap, pity_cap, display_max, floor_mode):
+    def __init__(self, name, epic, legendary, bonus_cap, unique_base,
+                 unique_exponent, unique_guarantee, pity_cap, display_max,
+                 floor_mode):
         self.name = name
         self.epic = epic
         self.legendary = legendary
         self.bonus_cap = bonus_cap
-        self.unique_start = unique_start
-        self.unique_rate = unique_rate
-        self.unique_cap = unique_cap
+        self.unique_base = unique_base
+        self.unique_exponent = unique_exponent
+        self.unique_guarantee = unique_guarantee
         self.pity_cap = pity_cap
         self.display_max = display_max
         self.floor_mode = floor_mode
@@ -56,11 +61,11 @@ class Profile:
 
     def unique(self, count):
         count = max(0, min(self.pity_cap, count))
-        if self.floor_mode == "netherite":
-            return count / 7.0
-        if count < self.unique_start:
-            return 0.0
-        return min(self.unique_cap, self.unique_rate * (count - self.unique_start))
+        if count >= self.unique_guarantee:
+            return 1.0
+        progress = count / self.unique_guarantee
+        return min(1.0, self.unique_base
+                   + (1.0 - self.unique_base) * progress ** self.unique_exponent)
 
     def bonuses(self, count):
         if not self.has_rarity_bonuses() or count <= 0:
@@ -70,9 +75,9 @@ class Profile:
                 round(self.legendary * count * WEIGHT_SCALE))
 
 
-NETHERITE = Profile("Netherite", 0.0, 0.0, 0, 0, 0.0, 0.0, 7, 8, "netherite")
-DIAMOND = Profile("Diamond", 0.50, 1.00, 64, 35, 0.0012, 0.035, 64, 64, "one")
-LOW = Profile("Low", 0.25, 0.50, 64, 45, 0.00065, 0.0125, 64, 64, "one")
+NETHERITE = Profile("Netherite", 0.0, 0.0, 0, 0.0, 1.0, 7, 7, 8, "netherite")
+DIAMOND = Profile("Diamond", 0.50, 1.00, 99, 0.005, 5.0, 99, 99, 100, "one")
+LOW = Profile("Low", 0.25, 0.50, 99, 0.001, 6.0, 99, 99, 100, "one")
 
 PROFILES = [NETHERITE, DIAMOND, LOW]
 
@@ -102,9 +107,10 @@ def apply_first_sort(weights, ranks, profile, count, current_rank, floor):
                 weights[i] = 0
 
     epic_bonus, legendary_bonus = profile.bonuses(count)
-    if count > 0:
+    if count > 0 or profile.unique(count) > 0.0:
         # Scale before the total is computed so the final absolute Unique
-        # share has enough integer resolution.
+        # share has enough integer resolution. Fresh diamond/low items have a
+        # base Unique chance, so they need this even at count 0.
         for i in range(len(weights)):
             weights[i] *= WEIGHT_SCALE
         if epic_bonus or legendary_bonus:
@@ -190,6 +196,10 @@ def apply_absolute_unique(weights, ranks, fraction, current_rank):
         return
 
     target_unique = min(total, round_half_up(target * total))
+    if target_unique <= 0 and target > 0.0:
+        # Small pools can round a sub-percent base chance down to zero. Keep
+        # at least one Unique weight so the base chance remains possible.
+        target_unique = 1
     non_unique_target = total - target_unique
     non_unique_sum = total - unique_sum
     if non_unique_sum <= 0:
@@ -366,26 +376,30 @@ def main():
           f"P(no Unique in the first 7): **{100.0 * (1.0 - by_step[7]):.3f}%**.")
 
     print("\n## Diamond\n")
-    print_next_table(DIAMOND, -1, "Fresh item, current rarity none", [0, 10, 20, 30, 40, 50, 64])
-    print_next_table(DIAMOND, 4, "Current Legendary item", [0, 10, 20, 30, 40, 50, 64])
-    print_state_table(DIAMOND, [10, 20, 30, 40, 50, 64])
+    counts = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 99]
+    steps = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
+    print_next_table(DIAMOND, -1, "Fresh item, current rarity none", counts)
+    print_next_table(DIAMOND, 4, "Current Legendary item", counts)
+    print_state_table(DIAMOND, steps)
     expectation, by_step = first_hit(DIAMOND, {4, UNIQUE})
     unique_expectation, unique_by_step = first_hit(DIAMOND, {UNIQUE})
     print(f"\nExpected first Legendary/Unique: **{expectation:.2f}**; "
           f"P(by 20): **{100.0 * by_step[20]:.2f}%**.")
     print(f"Expected first Unique: **{unique_expectation:.1f}**; "
-          f"P(Unique by 64): **{100.0 * unique_by_step[64]:.2f}%**.")
+          f"P(Unique by 50): **{100.0 * unique_by_step[50]:.2f}%**; "
+          f"P(Unique by 100): **{100.0 * unique_by_step[100]:.2f}%**.")
 
     print("\n## Low tier\n")
-    print_next_table(LOW, -1, "Fresh item, current rarity none", [0, 10, 20, 30, 40, 50, 64])
-    print_next_table(LOW, 4, "Current Legendary item", [0, 10, 20, 30, 40, 50, 64])
-    print_state_table(LOW, [10, 20, 30, 40, 50, 64])
+    print_next_table(LOW, -1, "Fresh item, current rarity none", counts)
+    print_next_table(LOW, 4, "Current Legendary item", counts)
+    print_state_table(LOW, steps)
     expectation, by_step = first_hit(LOW, {4, UNIQUE})
     unique_expectation, unique_by_step = first_hit(LOW, {UNIQUE})
     print(f"\nExpected first Legendary/Unique: **{expectation:.2f}**; "
           f"P(by 20): **{100.0 * by_step[20]:.2f}%**.")
     print(f"Expected first Unique: **{unique_expectation:.1f}**; "
-          f"P(Unique by 64): **{100.0 * unique_by_step[64]:.2f}%**.")
+          f"P(Unique by 50): **{100.0 * unique_by_step[50]:.2f}%**; "
+          f"P(Unique by 100): **{100.0 * unique_by_step[100]:.2f}%**.")
 
 
 if __name__ == "__main__":

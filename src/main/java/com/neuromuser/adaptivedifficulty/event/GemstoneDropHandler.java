@@ -47,6 +47,14 @@ public final class GemstoneDropHandler {
     private static final float DEEPSLATE_GEODE_LOOTING_MULTIPLIER = 0.25f;
     private static final float MAX_DEEPSLATE_GEODE_CHANCE = 0.20f;
 
+    // Amethyst shards are the reforge catalyst. A geode also drops a fixed
+    // number of shards so combat remains a viable source of them instead of
+    // forcing players to farm vanilla amethyst geodes.
+    private static final int AMETHYST_SHARDS_NORMAL_STONE = 1;
+    private static final int AMETHYST_SHARDS_HARD_STONE = 2;
+    private static final int AMETHYST_SHARDS_NIGHTMARE_STONE = 3;
+    private static final int AMETHYST_SHARDS_DEEPSLATE_BONUS = 1;
+
     private static final double DROP_HEIGHT_OFFSET = 0.25;
 
     private GemstoneDropHandler() {
@@ -88,11 +96,13 @@ public final class GemstoneDropHandler {
 
         // Deepslate takes precedence when its roll succeeds; otherwise the
         // stone geode roll still has a chance to produce a drop.
+        boolean deepslate = false;
         Item drop = null;
         if (deepslateGeode != null
                 && deepslateChance > 0.0f
                 && world.getRandom().nextFloat() < deepslateChance) {
             drop = deepslateGeode;
+            deepslate = true;
         }
         if (drop == null
                 && stoneGeode != null
@@ -104,12 +114,34 @@ public final class GemstoneDropHandler {
             return;
         }
 
+        spawnDrop(world, entity, drop, 1);
+        int shards = getAmethystShardCount(difficulty, deepslate);
+        if (shards > 0) {
+            spawnDrop(world, entity, Items.AMETHYST_SHARD, shards);
+        }
+    }
+
+    /**
+     * Extra amethyst shards dropped with a geode. Deepslate geodes carry one
+     * additional shard because they are the rarer geode.
+     */
+    private static int getAmethystShardCount(Difficulty difficulty, boolean deepslate) {
+        int shards = switch (difficulty) {
+            case PEACEFUL, EASY -> 0;
+            case NORMAL -> AMETHYST_SHARDS_NORMAL_STONE;
+            case HARD -> AMETHYST_SHARDS_HARD_STONE;
+            case NIGHTMARE -> AMETHYST_SHARDS_NIGHTMARE_STONE;
+        };
+        return shards <= 0 ? 0 : shards + (deepslate ? AMETHYST_SHARDS_DEEPSLATE_BONUS : 0);
+    }
+
+    private static void spawnDrop(ServerWorld world, LivingEntity entity, Item item, int count) {
         ItemEntity itemEntity = new ItemEntity(
                 world,
                 entity.getX(),
                 entity.getY() + DROP_HEIGHT_OFFSET,
                 entity.getZ(),
-                new ItemStack(drop)
+                new ItemStack(item, count)
         );
         itemEntity.setToDefaultPickupDelay();
         world.spawnEntity(itemEntity);

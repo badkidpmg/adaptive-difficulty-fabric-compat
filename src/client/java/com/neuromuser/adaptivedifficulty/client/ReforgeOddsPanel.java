@@ -44,7 +44,19 @@ public final class ReforgeOddsPanel {
     private static final Set<Screen> REGISTERED =
             Collections.newSetFromMap(new WeakHashMap<>());
 
+    private static boolean visible = true;
+
     private ReforgeOddsPanel() {
+    }
+
+    /** Toggles the side panel and returns its new visibility. */
+    public static boolean toggle() {
+        visible = !visible;
+        return visible;
+    }
+
+    public static boolean isVisible() {
+        return visible;
     }
 
     public static void register() {
@@ -67,7 +79,7 @@ public final class ReforgeOddsPanel {
     }
 
     private static void render(MinecraftClient client, DrawContext context, Screen screen) {
-        if (!(screen instanceof HandledScreen<?> handled)) {
+        if (!visible || !(screen instanceof HandledScreen<?> handled)) {
             return;
         }
 
@@ -204,20 +216,13 @@ public final class ReforgeOddsPanel {
     }
 
     private static Text statusLine(TieredReforgeProfile profile, int count) {
-        if (profile == TieredReforgeProfile.NETHERITE) {
-            int remaining = profile.getDisplayMax() - count;
-            if (remaining <= 1) {
-                return Text.translatable("panel.adaptive-difficulty.guaranteed_next");
-            }
-            return Text.translatable("panel.adaptive-difficulty.guarantee", remaining);
+        // include the guaranteed success itself: count 0 on netherite needs
+        // 8 more successes, count 7 needs the next one.
+        int remaining = profile.getUniqueGuarantee() - count + 1;
+        if (remaining <= 1) {
+            return Text.translatable("panel.adaptive-difficulty.guaranteed_next");
         }
-
-        if (count < profile.getUniqueStart()) {
-            return Text.translatable("panel.adaptive-difficulty.unique_after",
-                    profile.getUniqueStart());
-        }
-
-        return null;
+        return Text.translatable("panel.adaptive-difficulty.guarantee", remaining);
     }
 
     private static void drawMessage(MinecraftClient client, DrawContext context,

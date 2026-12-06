@@ -45,11 +45,13 @@ public final class TieredReforgeMath {
         }
 
         int effectiveCount = Math.max(0, Math.min(profile.getPityCap(), reforgeCount));
-        if (effectiveCount > 0) {
-            // Scale before the total is computed. This gives the final-sort
-            // absolute Unique share enough integer resolution to track the
-            // intended N/7 or percentage curve instead of snapping to a few
-            // coarse fractions on small weight totals.
+        // Scale before the total is computed. This gives the final-sort
+        // absolute Unique share enough integer resolution to track the
+        // intended N/7 or percentage curve instead of snapping to a few coarse
+        // fractions on small weight totals. Fresh diamond/low items already
+        // have a small base Unique chance, so they need the scaled total even
+        // at count 0.
+        if (effectiveCount > 0 || profile.getUniqueFraction(effectiveCount) > 0.0) {
             for (int i = 0; i < weights.size(); i++) {
                 weights.set(i, weights.get(i) * TieredReforgeProfile.WEIGHT_SCALE);
             }
@@ -194,6 +196,13 @@ public final class TieredReforgeMath {
         }
 
         int targetUnique = (int) Math.min(total, Math.round(target * total));
+        if (targetUnique <= 0 && target > 0.0) {
+            // Small pools (for example an already-Legendary low-tier item)
+            // can round a sub-percent base chance down to zero. Keep at least
+            // one Unique weight so the base chance remains possible instead of
+            // disappearing on high-rarity items.
+            targetUnique = 1;
+        }
         int nonUniqueTarget = (int) total - targetUnique;
         long nonUniqueSum = total - uniqueSum;
         if (nonUniqueSum <= 0) {

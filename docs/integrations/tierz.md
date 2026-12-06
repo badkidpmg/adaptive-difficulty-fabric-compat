@@ -90,8 +90,9 @@ Source: `event/TieredMobGearHandler.java` and
   hierarchy keep TierZ's default. The field is `@Unique`, so Mixin renames it
   at load time; `findTieredPendingField` scans `MobEntity`'s declared boolean
   fields for the `tieredPending` fragment instead of guessing the prefix.
-- **Config:** if `entityItemModifier` is false, the handler returns without
-  adding gear or suppressing TierZ.
+- **Config:** `entityItemModifier` is re-read on every entity load. If it is
+  false, the handler returns without adding gear or suppressing TierZ, so
+  toggling the option takes effect without a restart.
 - **Determinism/idempotency:**
   `new Random(uuid.mostSigBits ^ uuid.leastSigBits)`. If any equipment slot
   already has a TierZ attribute, the whole mob is skipped, so chunk reloads
@@ -156,15 +157,21 @@ instead of producing an all-zero weight list.
 
 ### Counter and guarantee
 
-- The counter stores **prior successful reforges**, capped at **7** for
-  netherite. The next reforge's Unique chance is `N/7`; the 8th successful
-  reforge is guaranteed Unique.
+- The counter stores **prior successful reforges**. Netherite caps at **7**
+  (`N/7`, 8th success guaranteed). Diamond and low-tier gear cap at **99**
+  (`N/100`, 100th success guaranteed).
+- Diamond Unique starts at **0.5%** and follows a power-5 ramp; low-tier
+  Unique starts at **0.1%** and follows a power-6 ramp. Both reach **100%** at
+  99 prior successes. There is no dead zone where the chance is zero: the
+  final-sort allocator keeps at least one Unique weight when a small pool
+  cannot represent the base share exactly.
 - The counter lives in `minecraft:custom_data` under
-  `adaptive_difficulty_reforge_count`. Read/write clamps to `0..64`
+  `adaptive_difficulty_reforge_count`. Read/write clamps to `0..100`
   (`TieredReforgeData.MAX_PITY_COUNT`); a zero removes the key.
 - Old counters above the profile cap are clamped at read time. A legacy
   netherite count of 30 is treated as 7 prior successes and is immediately
-  guarantee-ready. The custom-data value still caps at 64.
+  guarantee-ready; a legacy diamond/low count of 100 is treated as 99 prior
+  successes. The custom-data value itself caps at 100.
 - The counter increments only when `ReforgeScreenHandler#reforge` consumes the
   catalyst (slot 0 count decreases). A blocked or failed roll restores the old
   tier and consumes nothing, so it must not advance.
@@ -184,14 +191,16 @@ An item whose current rarity is Unique cannot be reforged:
 
 ### Weight model
 
-- At counter > 0 the whole weight list is multiplied by
+- When the profile has any Unique chance (including the diamond/low base
+  chance at counter 0), the whole weight list is multiplied by
   `TieredReforgeProfile.WEIGHT_SCALE` (10) before bonuses are added, so
   fractional rates survive TierZ's integer weights. TierZ's normal
   `reforgeModifier` pass then runs on the scaled list.
 - TierZ's reforge path adds `+1` to every valid attribute, so zero-weight
   Unique attributes enter at weight 1. `TieredAttributeMixin` removes that
-  baseline and zeroes Unique below the profile's threshold. Do not remove this
-  gate without recomputing the tables in `BALANCE.md`.
+  baseline for non-Unique items and the final absolute pass sets the intended
+  share. Do not remove this gate without recomputing the tables in
+  `BALANCE.md`.
 - Unique is **absolute**, not another relative weight. At the final sort,
   `TieredReforgeMath.applyAbsoluteUniquePreservingTotal` allocates an exact
   share (`round(fraction * total)`) to Unique and rescales non-Unique weights
@@ -212,7 +221,7 @@ An item whose current rarity is Unique cannot be reforged:
 ### Tooltip and storage
 
 - `AdaptiveDifficultyClient` shows prior successes as `N/8` for netherite and
-  `N/64` for diamond/low while the counter is above zero, plus a purple
+  `N/100` for diamond/low while the counter is above zero, plus a purple
   `Unique — reforge locked` line.
 - Lang keys: `tooltip.adaptive-difficulty.reforge_count`,
   `tooltip.adaptive-difficulty.reforge_locked`.
@@ -232,6 +241,12 @@ An item whose current rarity is Unique cannot be reforged:
 - `ScreenEvents.AFTER_INIT` can fire more than once for a screen instance. The
   panel keeps a weak set so it never registers duplicate render callbacks.
 - The panel is client-only. A dedicated server must never load it.
+- `O` (rebindable under Controls → Adaptive Difficulty) toggles the panel.
+  This is the generic collision escape hatch for recipe-viewer panels (EMI,
+  JEI, REI, …); do not add a mod-specific offset or detection path.
+- The status line shows the remaining successful reforges until the next
+  guaranteed Unique for every profile. The panel denominator comes from
+  `TieredReforgeProfile#getDisplayMax()`.
 
 ## Known failure modes
 

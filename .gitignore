@@ -29,3 +29,6 @@ usercache.json
 usernamecache.json
 
 .gradle/loom-cache/
+
+__pycache__/
+*.pyc

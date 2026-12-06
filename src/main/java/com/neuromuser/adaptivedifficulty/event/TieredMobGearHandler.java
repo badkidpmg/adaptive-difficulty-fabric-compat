@@ -69,7 +69,7 @@ public final class TieredMobGearHandler {
     private static Method setItemStackAttributeMethod;
     private static Method getAttributeIdMethod;
     private static Field tieredPendingField;
-    private static boolean entityItemModifierEnabled = true;
+    private static boolean configFailureLogged;
 
     private TieredMobGearHandler() {
     }
@@ -87,9 +87,11 @@ public final class TieredMobGearHandler {
             return;
         }
 
-        if (!entityItemModifierEnabled) {
-            // TierZ itself will not add mob modifiers, so there is nothing to
-            // suppress and nothing to scale.
+        // Re-read the config on every load so toggling TierZ's
+        // entityItemModifier option takes effect without a restart. When it is
+        // off, TierZ itself does not add mob modifiers, so there is nothing to
+        // suppress and nothing to scale.
+        if (!refreshEntityItemModifierConfig()) {
             return;
         }
 
@@ -278,7 +280,6 @@ public final class TieredMobGearHandler {
             setItemStackAttributeMethod = modifierUtils.getMethod(
                     "setItemStackAttribute", PlayerEntity.class, ItemStack.class, boolean.class);
             getAttributeIdMethod = modifierUtils.getMethod("getAttributeId", ItemStack.class);
-            entityItemModifierEnabled = readEntityItemModifierConfig();
         } catch (ClassNotFoundException | NoSuchMethodException
                  | LinkageError | RuntimeException exception) {
             apiUnavailable = true;
@@ -322,18 +323,24 @@ public final class TieredMobGearHandler {
         return null;
     }
 
-    private static boolean readEntityItemModifierConfig() {
+    private static boolean refreshEntityItemModifierConfig() {
         try {
             Class<?> configInit = Class.forName(CONFIG_INIT_CLASS);
             Field configField = configInit.getField("CONFIG");
             Object config = configField.get(null);
+            if (config == null) {
+                return true;
+            }
             Field enabledField = config.getClass().getField("entityItemModifier");
             return enabledField.getBoolean(config);
         } catch (ClassNotFoundException | NoSuchFieldException | IllegalAccessException
                  | LinkageError | RuntimeException exception) {
-            AdaptiveDifficulty.LOGGER.warn(
-                    "TierZ config could not be read - assuming entityItemModifier is enabled",
-                    exception);
+            if (!configFailureLogged) {
+                configFailureLogged = true;
+                AdaptiveDifficulty.LOGGER.warn(
+                        "TierZ config could not be read - assuming entityItemModifier is enabled",
+                        exception);
+            }
             return true;
         }
     }

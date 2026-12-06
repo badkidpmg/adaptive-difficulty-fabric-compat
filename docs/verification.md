@@ -44,7 +44,7 @@ The suite covers:
   `tiered >=1.3.9` metadata, client entrypoint, reforge classes, panel/lang
   keys and absence of the removed reforge mixin.
 - Reforge curve drift: the generator anchors, the netherite `N/7` guarantee,
-  both 64-reforge curves, headline Unique metrics and matching `BALANCE.md`
+  both 100-reforge curves, headline Unique metrics and matching `BALANCE.md`
   anchors.
 - Soft-dependency constant pools: no `draylar/tiered` references in the
   reflection-only TierZ handler/plugin, shared reforge math/profile/context or
@@ -58,6 +58,10 @@ The suite covers:
 - Peaceful/Easy: no hostile mob gear.
 - Normal/Hard/Nightmare: modifier chance, piece count and modified-slot drop
   chance.
+- `entityItemModifier=false`: no `tiered:tier` component is added to loaded
+  hostile mobs.
+- Gemstones socketing: a fixed-UUID Zombie deterministically receives an OPAL
+  on its iron sword at Nightmare.
 - Documentation gate: `VERIFICATION.md` exists, `AGENTS.md` links the gate and
   the TierZ doc, and the TierZ/Gemstones route docs exist.
 - The unsupported extension of the netherite-ingot floor to diamond/low gear
@@ -75,14 +79,28 @@ The suite covers:
 - The netherite counter caps at 7; `N/7` produces the
   `0/14.3/28.6/42.9/57.1/71.4/85.7/100%` guarantee and the 8th success is
   guaranteed Unique.
-- Old netherite counters (`>=7`) are guarantee-ready; stored custom data still
-  caps at 64.
+- Diamond and low-tier counters cap at 99; Unique starts at **0.5% / 0.1%**
+  on a fresh item and reaches **100%** on the 100th success.
+- Old netherite counters (`>=7`) are guarantee-ready; old diamond/low counters
+  (`>=99`) are also guarantee-ready. Stored custom data caps at 100.
 - A Unique result resets the counter to 0 and locks the item. The reforge
   button is darkened/disabled and the server-side `reforge` is cancelled.
 - The counter is stored under `adaptive_difficulty_reforge_count`, increments
   only on catalyst-consuming reforges, and resets only on Unique.
-- The client tooltip shows `N/8` for netherite and `N/64` for diamond/low,
+- The client tooltip shows `N/8` for netherite and `N/100` for diamond/low,
   plus the Unique lock line.
+- The odds panel shows the guarantee countdown for every profile and can be
+  toggled with the `O` keybinding (generic escape hatch for EMI/JEI panels).
+- TierZ's `entityItemModifier` is re-read on every entity load, so toggling it
+  takes effect without a restart.
+- A geode also drops vanilla amethyst shards: 1/2/3 on Normal/Hard/Nightmare
+  for stone, plus 1 for deepslate; Peaceful/Easy drop none.
+- Mob socketing requires eligible gear; the manual checklist includes a geared
+  summon command and explains the UUID-seeded 15% Nightmare roll.
+- A fixed-UUID geared Zombie (`UUID:[I;0,0,0,4096]`) deterministically passes
+  the 15% Nightmare socket roll; `run-mob-sockets.sh` asserts a non-empty gem.
+- `run-mob-config-off.sh` starts with `entityItemModifier=false` and asserts
+  that no `tiered:tier` component appears on loaded hostile mobs.
 - The odds panel appears only on TierZ's reforge screen and handles
   Unique/empty/no-pool/unavailable states.
 - The jar contains the `client` entrypoint and all panel/rarity/lock lang keys.
