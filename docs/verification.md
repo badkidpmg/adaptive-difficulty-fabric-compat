@@ -1,0 +1,125 @@
+# Verification — Adaptive Difficulty
+
+This document is the agent-facing verification index. The persistent status of
+the current change lives in [`VERIFICATION.md`](../VERIFICATION.md). The full
+step-by-step manual checklist lives in
+[`../adaptive-difficulty-dev-tools/README.md`](../../adaptive-difficulty-dev-tools/README.md#manual-verification).
+
+## Manual verification gate
+
+Any change that affects runtime behaviour, gameplay, balance, GUI/tooltip/odds
+panel output, mixins, dependencies or an optional integration requires manual
+verification. Docs-only or test-only changes may be marked
+`not-applicable` with a one-line reason in `VERIFICATION.md`.
+
+The gate is open until the user explicitly says
+`manual verification completed` (or an unambiguous equivalent naming the scope
+and result). Silence, "looks good", a commit, a push or a passing automated
+suite never closes it. The agent never marks a manual check as passed.
+
+While the gate is open, every response ends with the pending block:
+
+```text
+> **Manual verification pending**
+> - [ ] <specific check>
+> Reply `manual verification completed` or list failures.
+```
+
+If a check fails, keep the gate open, fix the issue, rerun the build and the
+affected manual checks, then ask again.
+
+## Automated checks
+
+Run from the mod repository root:
+
+```bash
+./gradlew clean build
+../adaptive-difficulty-dev-tools/run-all.sh
+```
+
+The suite covers:
+
+- Clean build and jar installation into the external server.
+- Jar structure: bundled Cardinal Components, mixin config/plugin,
+  `tiered >=1.3.9` metadata, client entrypoint, reforge classes, panel/lang
+  keys and absence of the removed reforge mixin.
+- Reforge curve drift: the generator anchors, the netherite `N/7` guarantee,
+  both 64-reforge curves, headline Unique metrics and matching `BALANCE.md`
+  anchors.
+- Soft-dependency constant pools: no `draylar/tiered` references in the
+  reflection-only TierZ handler/plugin, shared reforge math/profile/context or
+  client classes; no `name/modid` references in the Gemstones handlers.
+- `TieredReforgeMixin` still targets `isReforgeReady` and `reforge`; the pity
+  key is still `adaptive_difficulty_reforge_count`.
+- Startup with TierZ 1.3.9: both TierZ mixins apply and the integration
+  enables.
+- Startup without TierZ: no mixin application, no `NoClassDefFoundError`, the
+  mod initializes.
+- Peaceful/Easy: no hostile mob gear.
+- Normal/Hard/Nightmare: modifier chance, piece count and modified-slot drop
+  chance.
+- Documentation gate: `VERIFICATION.md` exists, `AGENTS.md` links the gate and
+  the TierZ doc, and the TierZ/Gemstones route docs exist.
+- The unsupported extension of the netherite-ingot floor to diamond/low gear
+  is absent from the user-facing docs.
+
+## Static checklist
+
+- `fabric.mod.json` lists `tiered >=1.3.9` and `gemstones` under `"suggests"`.
+- `BALANCE.md` matches `GemstoneDropHandler`, `GemstoneMobSocketHandler`,
+  `KillRateTracker`, `TieredMobGearHandler`, `TieredReforgeProfile`,
+  `TieredReforgeMath` and `TieredReforgeData`.
+- The netherite floor is **Rare** plus strict no-downgrade; diamond/low allow
+  at most one level down. A netherite ingot is a valid catalyst only for
+  netherite gear.
+- The netherite counter caps at 7; `N/7` produces the
+  `0/14.3/28.6/42.9/57.1/71.4/85.7/100%` guarantee and the 8th success is
+  guaranteed Unique.
+- Old netherite counters (`>=7`) are guarantee-ready; stored custom data still
+  caps at 64.
+- A Unique result resets the counter to 0 and locks the item. The reforge
+  button is darkened/disabled and the server-side `reforge` is cancelled.
+- The counter is stored under `adaptive_difficulty_reforge_count`, increments
+  only on catalyst-consuming reforges, and resets only on Unique.
+- The client tooltip shows `N/8` for netherite and `N/64` for diamond/low,
+  plus the Unique lock line.
+- The odds panel appears only on TierZ's reforge screen and handles
+  Unique/empty/no-pool/unavailable states.
+- The jar contains the `client` entrypoint and all panel/rarity/lock lang keys.
+- The built jar contains
+  `META-INF/jars/cardinal-components-base-*.jar` and
+  `META-INF/jars/cardinal-components-entity-*.jar`.
+- Compiled `GemstoneMobSocketHandler`/`GemstoneDropHandler` classes contain no
+  `name/modid` references.
+- Compiled `TieredMobGearHandler`, `AdaptiveMixinPlugin`, `TieredReforgeMath`,
+  `TieredReforgeProfile`, `TieredContext` and the client classes contain no
+  `draylar/tiered` references. The only permitted slashed reference is inside
+  the gated `mixin/tiered/*` classes.
+- `adaptive-difficulty.mixins.json` lists the plugin plus
+  `tiered.TieredAttributeMixin` and `tiered.TieredReforgeMixin`, and
+  `AdaptiveMixinPlugin` skips them when TierZ is absent.
+- Starting the game without TierZ skips the TierZ mixins (no startup crash);
+  the client panel/tooltip fail soft.
+- Documentation roles stay separate: `BALANCE.md` owns numeric tables;
+  `README.md` is the user guide; `AGENTS.md` is the agent index; `docs/` holds
+  deep dives.
+
+## Manual checklist
+
+Do not copy the full checklist here. It lives in
+[`../adaptive-difficulty-dev-tools/README.md`](../../adaptive-difficulty-dev-tools/README.md#manual-verification)
+so the test harness and the mod repository cannot drift apart. That section
+covers:
+
+- Netherite floor and the 8-reforge guarantee.
+- Diamond/low one-level floor, including the negative netherite-ingot test.
+- Unique is terminal.
+- Odds panel states and placement.
+- Difficulty independence with two items or preset counters.
+- Core difficulty: damage, starvation, hunger, XP, persistence and commands.
+- TierZ mob gear.
+- Legendary Gemstones geodes, sockets and kill-rate damping.
+- No-TierZ/no-Gemstones/dedicated-server compatibility.
+
+Record the result in `VERIFICATION.md`; close the gate only on explicit user
+confirmation.

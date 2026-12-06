@@ -60,8 +60,8 @@ Optional integration for TierZ. TierZ is not bundled; install **TierZ 1.3.9 or n
 **Hostile mob gear scales with difficulty.** Hostile mobs that load within 128 blocks of a non-spectator player may receive TierZ modifiers, with higher chances and better rarity weights at higher difficulty. The roll is UUID-seeded, idempotent across chunk reloads, and respects TierZ's `entityItemModifier` option. **Full table:** [BALANCE.md §2](BALANCE.md#2-tierz-hostile-mob-gear).
 
 **Reforge floor and guarantee.**
-- With a netherite ingot, netherite gear is floored at **Rare** and can never drop below its current rarity. Without a netherite ingot there is no floor, but the guarantee below still applies.
-- Diamond and low-tier gear can lose at most **one rarity level** per reforge. A netherite ingot raises that floor to at least Rare without forcing a downgrade.
+- Netherite gear can only be reforged with a **netherite ingot** in the catalyst slot. That floor is **Rare** and never drops below the item's current rarity.
+- Diamond and low-tier gear can lose at most **one rarity level** per reforge. Their catalyst must be the item's repair material (for example diamond for diamond gear); a netherite ingot is accepted only for netherite gear and leaves the reforge button disabled on other profiles.
 - The 8th successful netherite reforge is **guaranteed Unique**. Each prior success adds `1/7` to the next reforge's Unique chance (`0/7 … 7/7`); the tooltip shows prior successes as `N/8`.
 - **Unique is terminal.** A Unique item cannot be reforged: the button is darkened and disabled, the server-side reforge is blocked, and the counter resets to 0.
 - A blocked or failed roll consumes nothing and does not advance the counter. Old netherite counters are clamped to 7 prior successes, so legacy items are immediately guarantee-ready.
@@ -206,7 +206,7 @@ BALANCE.md                          # Single source of truth for balance tables
 - **Legendary Gemstones** is fully soft: its items are resolved through the registry, and no Gemstones classes are referenced anywhere.
 - **TierZ** is a soft dependency: `AdaptiveMixinPlugin` skips the TierZ mixins when `tiered` is absent, and `TieredMobGearHandler` uses reflection for the mob-gear API. Player anvil/reforge rerolls are not difficulty-scaled; only hostile mob gear, the reforge floors/guarantee and the per-item pity curve are affected.
 - TierZ's built-in hostile-mob modifier pass is suppressed so difficulty controls modifier presence; mobs outside the hostile hierarchy keep TierZ defaults.
-- The netherite reforge floor is difficulty-independent and requires a netherite ingot. It is **Rare** and never lowers an item below its current rarity; if the item's attribute pool cannot reach that rarity, the best available rarity is used.
+- The netherite reforge floor is difficulty-independent and requires a netherite ingot. It is **Rare** and never lowers an item below its current rarity; if the item's attribute pool cannot reach that rarity, the best available rarity is used. The ingot is a valid catalyst only for netherite gear; diamond and low-tier gear use their own repair material.
 - Reforge pity is stored in item custom data and is difficulty-independent. Unique is applied as an exact final-sort share, so the one-level floor cannot amplify it. A Unique item is terminal and cannot be reforged.
 - The reforge-count tooltip and odds panel are registered by the client entrypoint only, so dedicated servers never load client tooltip or screen classes. The panel reads TierZ through reflection and is skipped when TierZ is absent.
 - External items are resolved through the registry at use time, so mod-load order cannot cache a stale item reference.

@@ -126,8 +126,13 @@ public enum TieredReforgeProfile {
     /**
      * First-sort floor for this item. Netherite only gets its strict Rare floor
      * with a netherite ingot; other catalysts leave it unfloored. Diamond and
-     * low tiers always have the one-level floor, and a netherite ingot raises
-     * that floor to at least Rare.
+     * low tiers always have the one-level floor.
+     *
+     * <p>The netherite-ingot branch for diamond/low gear is retained for
+     * completeness but is not reachable through TierZ's standard reforge
+     * screen: {@code isReforgeReady} accepts only the item's repair material
+     * (or a datapack base item). Do not advertise or test it as a supported
+     * catalyst path.</p>
      *
      * @param currentRank current rarity rank, or -1 for an unmodified item
      * @param netheriteIngot whether slot 0 holds a netherite ingot

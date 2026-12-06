@@ -129,7 +129,10 @@ public final class ReforgeOddsPanel {
         TieredReforgeProfile profile = TieredReforgeProfile.forItem(item.getItem());
         int count = Math.min(profile.getPityCap(), TieredReforgeData.getCount(item));
         int currentRank = TieredClientReflection.getCurrentRank(item);
-        boolean netheriteIngot = catalyst.isOf(Items.NETHERITE_INGOT);
+        // TierZ only accepts a netherite ingot as a catalyst for netherite
+        // gear; the profile's ingot branch is unreachable for diamond/low.
+        boolean netheriteIngot = profile == TieredReforgeProfile.NETHERITE
+                && catalyst.isOf(Items.NETHERITE_INGOT);
         int floor = profile.getFloorRank(currentRank, netheriteIngot);
 
         context.drawTextWithShadow(client.textRenderer,
