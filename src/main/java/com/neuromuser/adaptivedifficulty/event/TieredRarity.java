@@ -25,6 +25,17 @@ public enum TieredRarity {
         return rank;
     }
 
+    /** Returns the rarity for a rank, clamped to the valid ladder. */
+    public static TieredRarity byRank(int rank) {
+        TieredRarity[] values = values();
+        return values[Math.max(0, Math.min(values.length - 1, rank))];
+    }
+
+    /** Translation key used by the client reforge odds panel. */
+    public String getTranslationKey() {
+        return "rarity.adaptive-difficulty." + name().toLowerCase(java.util.Locale.ROOT);
+    }
+
     public static int rankOf(Identifier id, int weight) {
         if (id != null) {
             String path = id.getPath();

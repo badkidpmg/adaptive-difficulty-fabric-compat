@@ -15,21 +15,17 @@ Instead of a single world difficulty, every player carries their own difficulty 
 - **Damage scaling:** incoming damage flagged by vanilla as difficulty-scaled is multiplied based on the player's difficulty.
 - **Hunger & starvation:** hunger drain and starvation are tuned per difficulty, with Peaceful immune to starvation and Easy/Normal using a health floor instead of letting starvation kill.
 - **Mob XP bonus:** killing mobs near higher-difficulty players grants extra experience orbs.
-- **Optional TierZ integration:** hostile mobs that load near a player may receive better TierZ modifiers and have a higher chance to drop that gear. Anvil/reforge rerolls are difficulty-independent, reforging with a netherite ingot guarantees at least Epic without downgrading the item, and repeated reforges build per-item pity toward Epic, Legendary and Unique results.
+- **Optional TierZ integration:** hostile mobs that load near a player may receive better TierZ modifiers and have a higher chance to drop that gear. Anvil/reforge rerolls are difficulty-independent; netherite gear floored with a netherite ingot never downgrades, the 8th successful netherite reforge is guaranteed Unique, diamond/low gear can lose at most one rarity level, and a reforge odds panel shows the next roll.
 - **Optional Legendary Gemstones integration:** hostile mobs killed by a player can drop stone and deepslate geodes, and hostile mobs that load near a player may spawn with gemstones socketed into their weapons and armor (added in this branch — see below).
 - **Server commands** for viewing and changing difficulty.
 
 ## Difficulty levels
 
-Values come from `Difficulty.java`.
+Each player is Peaceful, Easy, Normal, Hard or Nightmare. Damage, the
+starvation floor, hunger drain, mob XP and the optional TierZ mob rarity buff
+all scale with that choice.
 
-| Difficulty | Incoming scaled damage | Starvation floor | Hunger drain | Mob XP | TierZ mob rarity buff |
-|---|---|---|---|---|---|
-| Peaceful | ×0.0 (immune) | No starvation damage | ×1.0 | ×0.5 | 1.0 |
-| Easy | ×0.5 | 5 hearts (10 HP) | ×1.0 | ×0.75 | 1.0 |
-| Normal | ×1.0 | 0.5 hearts (1 HP) | ×1.0 | ×1.0 | 1.0 |
-| Hard | ×1.5 | 0 HP | ×1.25 | ×1.25 | 1.4 |
-| Nightmare | ×2.5 | 0 HP | ×2.0 | ×2.0 | 2.5 |
+**Full numeric table:** [BALANCE.md §1](BALANCE.md#1-difficulty-scaling).
 
 - **Damage** only applies to damage sources that vanilla marks as `isScaledWithDifficulty()`.
 - **Starvation floor** is the health value below which starvation stops dealing damage.
@@ -59,94 +55,22 @@ Examples:
 
 Optional integration for TierZ. TierZ is not bundled; install **TierZ 1.3.9 or newer for Minecraft 1.21.1** to use it. TierZ 1.3.9 itself requires Java 21+, Fabric Loader 0.18.4+, Fabric API 0.116.8+, Cloth Config 15.0.140+ and libz.
 
-**Anvil and reforge rerolls are difficulty-independent.** Difficulty no longer changes TierZ's random attribute weights for player reforges. Switching to Nightmare cannot be used to reroll better gear for yourself or other players; every player uses TierZ's normal weights.
+**Anvil and reforge rerolls are difficulty-independent.** Difficulty never changes TierZ's random attribute weights for player reforges. Switching to Nightmare cannot be used to reroll better gear for yourself or other players.
 
-**Hostile mob gear scales with difficulty.** When TierZ is installed, hostile mobs that load within 128 blocks of a non-spectator player may receive TierZ modifiers:
+**Hostile mob gear scales with difficulty.** Hostile mobs that load within 128 blocks of a non-spectator player may receive TierZ modifiers, with higher chances and better rarity weights at higher difficulty. The roll is UUID-seeded, idempotent across chunk reloads, and respects TierZ's `entityItemModifier` option. **Full table:** [BALANCE.md §2](BALANCE.md#2-tierz-hostile-mob-gear).
 
-| Difficulty | Modifier chance | Max modified pieces | Rarity buff | Drop chance |
-|---|---|---|---|---|
-| Peaceful | 0% | — | — | — |
-| Easy | 0% | — | — | — |
-| Normal | 50% | 1 | ×1.0 | 10% |
-| Hard | 75% | 1 | ×1.4 | 20% |
-| Nightmare | 100% | 2 | ×2.5 | 30% |
+**Reforge floor and guarantee.**
+- With a netherite ingot, netherite gear is floored at **Rare** and can never drop below its current rarity. Without a netherite ingot there is no floor, but the guarantee below still applies.
+- Diamond and low-tier gear can lose at most **one rarity level** per reforge. A netherite ingot raises that floor to at least Rare without forcing a downgrade.
+- The 8th successful netherite reforge is **guaranteed Unique**. Each prior success adds `1/7` to the next reforge's Unique chance (`0/7 … 7/7`); the tooltip shows prior successes as `N/8`.
+- **Unique is terminal.** A Unique item cannot be reforged: the button is darkened and disabled, the server-side reforge is blocked, and the counter resets to 0.
+- A blocked or failed roll consumes nothing and does not advance the counter. Old netherite counters are clamped to 7 prior successes, so legacy items are immediately guarantee-ready.
 
-- The roll is seeded from the mob's UUID, so a chunk reload does not produce a fresh random roll; a mob whose gear already has a TierZ modifier is skipped entirely, so pieces never stack.
-- The rarity buff reduces the highest weights (normally common and uncommon), making rare and better results more likely. It uses the same top-weight reduction approach as TierZ's luck reforge modifier.
-- Modified pieces are raised to at least the listed equipment drop chance when the mob can drop that slot (current chance > 0); an existing higher chance is never lowered.
-- TierZ's built-in 100% mob modifier pass is suppressed on hostile mobs, so difficulty controls whether they receive modifiers at all. Mobs outside the hostile hierarchy keep TierZ's default behavior.
-- If TierZ's `entityItemModifier` option is disabled, this integration does not add mob gear (it respects the TierZ config).
-- Hostile mobs that load with no non-spectator player within 128 blocks are not given difficulty gear.
-- The integration is a soft dependency: `AdaptiveMixinPlugin` skips the TierZ mixins when `tiered` is absent, and the mob handler uses reflection for the TierZ API.
+**Per-item pity.** Every item stores its successful reforge count in `minecraft:custom_data` under `adaptive_difficulty_reforge_count`. The counter survives closing the anvil, chunk unloads and item transfers. Diamond gear starts growing its Unique chance after 35 successes (+0.12 percentage points each, capped at 3.5%); low-tier gear starts after 45 (+0.065 points, capped at 1.25%). Diamond/low pity is scaled ×10 internally so fractional per-reforge bonuses survive TierZ's integer weights. **Full tables and cumulative odds:** [BALANCE.md §3](BALANCE.md#3-tierz-player-reforge).
 
-**Netherite-ingot reforge floor.** Reforging with a netherite ingot guarantees at least **Epic** and never lowers the item below its current rarity. If the item's valid attribute pool cannot reach that floor (Epic or its current rarity, for example with a custom datapack that has a smaller rarity pool), the best available rarity is used instead. The floor is difficulty-independent, so it cannot be exploited by changing difficulty.
+**Reforge odds panel.** On the TierZ reforge screen only, a side panel shows the current item's prior reforges, the active floor and catalyst, and the approximate odds for each rarity on the next reforge. It is labelled approximate because it models TierZ's default weights without luck or LevelZ bonuses. Unique items show a locked message.
 
-**Per-item reforge pity.** Every item remembers how many times it has been successfully reforged, and its high-rarity odds improve as that count grows:
-
-- The counter is stored in the item's `minecraft:custom_data` under `adaptive_difficulty_reforge_count`, so it survives closing the anvil, chunk unloads and item transfers.
-- Only a successful reforge increments it (TierZ consumes the catalyst and amethyst shard). A blocked or failed roll changes nothing.
-- The counter caps at **64**. It resets to zero only when the result is **Unique**; Legendary and lower results keep it.
-- Pity is difficulty-independent: switching difficulty never changes an item's counter or curves.
-- TierZ's reforge path gives every valid attribute at least weight 1, including zero-weight unique attributes. The pity path removes that baseline unique point and gates Unique behind the profile's threshold, so uniques are a pity reward rather than a random baseline result.
-- Clients see a gray `Reforges: N/64` tooltip line while the counter is above zero.
-
-Pity is added before TierZ computes its total reforge weight, so the tables below show the actual per-reforge odds at that counter value (TierZ defaults, zero player luck).
-
-**Diamond gear (strong curve)** — `+0.50 Epic`, `+1.00 Legendary`, `+0.25 Unique` per reroll; Unique starts at 35:
-
-| Reforges already on item | Common | Uncommon | Rare | Epic | Legendary | Unique |
-|---:|---:|---:|---:|---:|---:|---:|
-| 0 | 42.5% | 30.2% | 15.1% | 8.5% | 3.8% | 0.0% |
-| 10 | 37.5% | 26.5% | 13.1% | 11.4% | 11.4% | 0.0% |
-| 20 | 33.4% | 23.6% | 11.7% | 13.8% | 17.5% | 0.0% |
-| 30 | 30.8% | 21.8% | 10.7% | 16.1% | 20.6% | 0.0% |
-| 40 | 28.5% | 20.1% | 9.9% | 16.2% | 24.6% | 0.8% |
-| 50 | 25.9% | 18.3% | 9.0% | 17.3% | 27.4% | 2.1% |
-| 64 | 23.0% | 16.2% | 8.0% | 18.5% | 30.6% | 3.7% |
-
-- Chance of no Legendary/Unique in the first 20 reforges: **9.9%**; first 40: **0.10%**; first 64: effectively **0%**.
-- Expected reforges to the first Legendary/Unique: **11.0**.
-- Chance of no Unique in the first 64: **56.8%**.
-
-**Netherite gear (mild curve)** — the Epic floor and no-downgrade rule above still apply. `+0.00 Epic`, `+0.10 Legendary`, `+0.10 Unique` per reroll; Unique starts at 50.
-
-These tables are conditional on the item's **current** rarity. An item that is currently Epic rolls 66.7% Epic / 33.3% Legendary on its next reforge, and it becomes Legendary after its first Legendary result. The floor then stays Legendary, so the Legendary table is the practical curve for any item that has been reforged more than a few times. The Epic table mainly applies to command-preset items that are still Epic at a high counter.
-
-From an item that is currently Epic:
-
-| Reforges already on item | Epic | Legendary | Unique |
-|---:|---:|---:|---:|
-| 0 | 66.7% | 33.3% | 0.0% |
-| 20 | 60.0% | 40.0% | 0.0% |
-| 40 | 52.9% | 47.1% | 0.0% |
-| 50 | 50.0% | 50.0% | 0.0% |
-| 55 | 47.4% | 49.7% | 2.9% |
-| 60 | 44.8% | 49.7% | 5.5% |
-| 64 | 43.1% | 49.5% | 7.4% |
-
-From an item that is currently Legendary (the floor stays Legendary, so it cannot downgrade):
-
-| Reforges already on item | Legendary | Unique |
-|---:|---:|---:|
-| 0–50 | 100.0% | 0.0% |
-| 55 | 94.4% | 5.6% |
-| 60 | 90.0% | 10.0% |
-| 64 | 86.9% | 13.1% |
-
-- Chance of no Unique in the first 64: **37.5%** from a fresh netherite item. A fresh Epic item upgrades to Legendary long before Unique unlocks at 50, so both starting rarities converge to the same cumulative result.
-- Expected reforges to the first Unique: **63.2**.
-
-**Everything else (consistency curve)** — iron and below, bows, crossbows, tridents, shields, elytra and fishing rods: `+0.25 Epic`, `+0.50 Legendary`, `+0.10 Unique`; Unique starts at 45.
-
-| Reforges already on item | Epic | Legendary | Unique |
-|---:|---:|---:|---:|
-| 0 | 8.5% | 3.8% | 0.0% |
-| 20 | 11.4% | 11.4% | 0.0% |
-| 40 | 13.8% | 17.5% | 0.0% |
-| 50 | 15.1% | 18.3% | 0.4% |
-| 64 | 16.3% | 21.1% | 1.2% |
-
-> Build note: the project compiles against the TierZ 1.3.7 API because the 1.3.9 jar was built with a newer Loom version. Runtime behavior requires TierZ 1.3.9+ for the `tieredPending` mob pass; older versions keep TierZ's default mob modifiers and do not get the new mob-gear scaling.
+> Build note: the project compiles against the TierZ 1.3.7 API because the 1.3.9 jar was built with a newer Loom version. Runtime behavior requires **TierZ 1.3.9+** for the `tieredPending` mob pass and `isReforgeReady`. Older TierZ versions are unsupported and may fail during mixin application, so install 1.3.9 or newer.
 
 ### Legendary Gemstones (optional)
 
@@ -168,15 +92,7 @@ The integration is a soft dependency: no Gemstones classes are referenced at com
 - Drops spawn as normal `ItemEntity`s at the mob's death position with the default pickup delay.
 - Deepslate is rolled first; stone is only rolled if deepslate did not drop, so a kill yields **at most one geode**.
 
-**Drop chances**
-
-| Difficulty | Stone geode | Deepslate (y ≥ 0) | Deepslate (y < 0) |
-|---|---|---|---|
-| Peaceful | 0% | 0% | 0% |
-| Easy | 0% | 0% | 0% |
-| Normal | 3% | 0% | 2% |
-| Hard | 9% | 0% | 4% |
-| Nightmare | 15% | 5% | 7% |
+**Drop chances:** 0% at Peaceful/Easy, rising to 15% stone and 7% deepslate at Nightmare. **Full table:** [BALANCE.md §4.1](BALANCE.md#41-geode-drops).
 
 - **Looting:** deepslate chance is multiplied by `1 + 0.25 × level` (equipped gear counts, via `EnchantmentHelper.getEquipmentLevel`) and capped at 20%.
 - **Farm damping:** both chances are multiplied by the [kill-rate multiplier](#kill-rate-farm-damping) after the Looting bonus and the 20% cap.
@@ -194,16 +110,7 @@ The integration is a soft dependency: no Gemstones classes are referenced at com
 - The gem item is resolved through `Registries.ITEM` as `<type>_gemstone_<quality>`, then inserted with `GemstoneSlotHelper#setGemstoneByIndex` via reflection. That call rebuilds the item's attribute modifiers, which vanilla applies to the mob on its next equipment tick.
 - At most **2 socketed items per mob**, one gem per item, never the same gem type twice.
 
-**Socket chances**
-
-| Difficulty | Socket chance | Items socketed | Quality per gem |
-|---|---|---|---|
-| Peaceful | 0% | — | — |
-| Easy | 0% | — | — |
-| Normal | 5% | 1 | CRUDE 100% |
-| Hard | 10% | 1 | CRUDE 65%, REFINED 35% |
-| Nightmare | 15% | 1 (75%) / 2 (25%) | REFINED 60%, FLAWLESS 40% |
-| Nightmare elite | 15% | 1 (60%) / 2 (40%) | FLAWLESS 85%, RADIANT 15% (max 1 radiant per mob) |
+**Socket chances:** 0% at Peaceful/Easy, 5/10/15% at Normal/Hard/Nightmare. Nightmare can socket two items and rolls better qualities, with an extra elite pool. **Full table:** [BALANCE.md §4.2](BALANCE.md#42-mob-gemstone-socketing).
 
 - **Eligible gear:** mainhand swords (MELEE), bows/crossbows (RANGED), and armor pieces (ARMOR). Axes, tridents and empty hands are skipped; the mainhand is socketed first, then a random armor piece.
 - **Gem pools:**
@@ -224,13 +131,7 @@ kills = hostile mobs directly killed by the player in the last 30 seconds
 multiplier = clamp(1 - 0.05 × max(0, kills - 5), 0.25, 1.0)
 ```
 
-| Kills in last 30s | Multiplier |
-|---|---|
-| 0–5 | 100% |
-| 8 | 85% |
-| 10 | 75% |
-| 15 | 50% |
-| 20+ | 25% |
+**Full multiplier table:** [BALANCE.md §4.3](BALANCE.md#43-kill-rate-farm-damping).
 
 - Every player gets 5 free kills per 30 seconds; each additional kill removes 5 percentage points, down to a floor of 25%.
 - Only direct player kills count (melee or projectile). Pet kills, environmental deaths and automated damage traps do not build heat.
@@ -285,23 +186,29 @@ src/main/java/com/neuromuser/adaptivedifficulty/
 ├── event/TieredContext.java        # Thread-local TierZ roll and reforge context
 ├── event/TieredRarity.java         # TierZ rarity ranks
 ├── event/TieredReforgeData.java    # Per-item pity counter in custom data
-├── event/TieredReforgeProfile.java # Diamond/netherite/low pity curves
+├── event/TieredReforgeMath.java    # Shared reforge weights and odds simulation
+├── event/TieredReforgeProfile.java # Netherite/diamond/low curves and floors
 ├── mixin/                         # Damage, hunger, XP-access, plugin and mob accessor
 ├── mixin/tiered/                  # TierZ attribute/reforge mixins
 └── network/                       # Cardinal Components player difficulty data
 
 src/client/java/com/neuromuser/adaptivedifficulty/
-└── client/AdaptiveDifficultyClient.java # "Reforges: N/64" item tooltip
+├── client/AdaptiveDifficultyClient.java # Tooltip and client hook registration
+├── client/ReforgeOddsPanel.java         # Side panel on the TierZ reforge screen
+└── client/TieredClientReflection.java   # Reflection-only TierZ data access
+
+tools/reforge_metrics.py            # Generates the reforge tables in BALANCE.md
+BALANCE.md                          # Single source of truth for balance tables
 ```
 
 ## Compatibility & safety notes
 
 - **Legendary Gemstones** is fully soft: its items are resolved through the registry, and no Gemstones classes are referenced anywhere.
-- **TierZ** is a soft dependency: `AdaptiveMixinPlugin` skips the TierZ mixins when `tiered` is absent, and `TieredMobGearHandler` uses reflection for the mob-gear API. Player anvil/reforge rerolls are not difficulty-scaled; only hostile mob gear, the netherite floor and the per-item pity curve are affected.
+- **TierZ** is a soft dependency: `AdaptiveMixinPlugin` skips the TierZ mixins when `tiered` is absent, and `TieredMobGearHandler` uses reflection for the mob-gear API. Player anvil/reforge rerolls are not difficulty-scaled; only hostile mob gear, the reforge floors/guarantee and the per-item pity curve are affected.
 - TierZ's built-in hostile-mob modifier pass is suppressed so difficulty controls modifier presence; mobs outside the hostile hierarchy keep TierZ defaults.
-- The netherite reforge floor is difficulty-independent; it never downgrades an item below its current rarity unless the item's attribute pool cannot reach that rarity, in which case the best available rarity is used.
-- Reforge pity is stored in item custom data and is difficulty-independent. The pity path suppresses TierZ's baseline reforge unique weight below the profile threshold, so Unique is a pity reward rather than a random baseline result.
-- The reforge-count tooltip is registered by the client entrypoint only, so dedicated servers never load client tooltip classes.
+- The netherite reforge floor is difficulty-independent and requires a netherite ingot. It is **Rare** and never lowers an item below its current rarity; if the item's attribute pool cannot reach that rarity, the best available rarity is used.
+- Reforge pity is stored in item custom data and is difficulty-independent. Unique is applied as an exact final-sort share, so the one-level floor cannot amplify it. A Unique item is terminal and cannot be reforged.
+- The reforge-count tooltip and odds panel are registered by the client entrypoint only, so dedicated servers never load client tooltip or screen classes. The panel reads TierZ through reflection and is skipped when TierZ is absent.
 - External items are resolved through the registry at use time, so mod-load order cannot cache a stale item reference.
 - Geode drops are intentionally limited to hostile mobs killed by players to avoid passive mob-farm exploits.
 - Geodes are capped at one per kill to keep progression predictable.

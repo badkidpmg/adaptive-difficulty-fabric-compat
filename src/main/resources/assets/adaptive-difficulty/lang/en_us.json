@@ -1,3 +1,25 @@
 {
-  "tooltip.adaptive-difficulty.reforge_count": "Reforges: %s/%s"
+  "tooltip.adaptive-difficulty.reforge_count": "Reforges: %s/%s",
+  "tooltip.adaptive-difficulty.reforge_locked": "Unique — reforge locked",
+  "panel.adaptive-difficulty.reforge_odds": "Reforge odds",
+  "panel.adaptive-difficulty.prior": "Prior reforges: %s/%s",
+  "panel.adaptive-difficulty.catalyst_netherite": "Catalyst: Netherite ingot",
+  "panel.adaptive-difficulty.catalyst_other": "Catalyst: Other",
+  "panel.adaptive-difficulty.floor": "Floor: %s",
+  "panel.adaptive-difficulty.no_floor": "Floor: none",
+  "panel.adaptive-difficulty.guarantee": "Unique guaranteed in %s more",
+  "panel.adaptive-difficulty.guaranteed_next": "Next reforge: guaranteed Unique",
+  "panel.adaptive-difficulty.unique_after": "Unique chance grows after %s",
+  "panel.adaptive-difficulty.place_item": "Place an item",
+  "panel.adaptive-difficulty.no_pool": "No attribute pool",
+  "panel.adaptive-difficulty.unavailable": "TierZ data unavailable",
+  "panel.adaptive-difficulty.locked": "Unique — reforge locked",
+  "panel.adaptive-difficulty.locked_hint": "This item cannot be reforged.",
+  "panel.adaptive-difficulty.approximate": "Approximate · no luck/LevelZ",
+  "rarity.adaptive-difficulty.common": "Common",
+  "rarity.adaptive-difficulty.uncommon": "Uncommon",
+  "rarity.adaptive-difficulty.rare": "Rare",
+  "rarity.adaptive-difficulty.epic": "Epic",
+  "rarity.adaptive-difficulty.legendary": "Legendary",
+  "rarity.adaptive-difficulty.unique": "Unique"
 }

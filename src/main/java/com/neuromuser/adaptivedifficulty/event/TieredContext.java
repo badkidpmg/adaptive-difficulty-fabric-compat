@@ -18,25 +18,39 @@ public final class TieredContext {
     private static final ThreadLocal<Float> MOB_BUFF = new ThreadLocal<>();
     private static final ThreadLocal<ItemStack> REFORGE_STACK = new ThreadLocal<>();
     private static final ThreadLocal<Integer> REFORGE_CATALYST_COUNT = new ThreadLocal<>();
+    private static final ThreadLocal<Integer> REFORGE_CURRENT_RANK = new ThreadLocal<>();
 
     private TieredContext() {
     }
 
-    public static void beginReforge(ItemStack stack, int catalystCount) {
+    public static void beginReforge(ItemStack stack, int catalystCount, int currentRank) {
         REFORGE_STACK.set(stack);
         REFORGE_CATALYST_COUNT.set(catalystCount);
+        REFORGE_CURRENT_RANK.set(currentRank);
     }
 
+    /**
+     * Prior successful reforges for the current item, capped by its profile.
+     * Old counters (for example a netherite item with 30) are clamped to the
+     * profile cap so they are immediately guarantee-ready.
+     */
     public static int getReforgePityCount() {
         ItemStack stack = REFORGE_STACK.get();
         if (stack == null) {
             return 0;
         }
         try {
-            return TieredReforgeData.getCount(stack);
+            TieredReforgeProfile profile = TieredReforgeProfile.forItem(stack.getItem());
+            return Math.min(profile.getPityCap(), TieredReforgeData.getCount(stack));
         } catch (RuntimeException | LinkageError exception) {
             return 0;
         }
+    }
+
+    /** Current rarity rank captured before the reforge, or -1 if unmodified. */
+    public static int getReforgeCurrentRank() {
+        Integer value = REFORGE_CURRENT_RANK.get();
+        return value == null ? -1 : value;
     }
 
     public static TieredReforgeProfile getReforgeProfile() {
@@ -59,6 +73,7 @@ public final class TieredContext {
     public static void clearReforge() {
         REFORGE_STACK.remove();
         REFORGE_CATALYST_COUNT.remove();
+        REFORGE_CURRENT_RANK.remove();
     }
 
     public static void beginAttributeSelection(boolean reforge) {

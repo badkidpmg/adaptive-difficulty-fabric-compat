@@ -9,16 +9,19 @@ import net.minecraft.item.ItemStack;
  * {@code minecraft:custom_data} component so it survives closing the anvil,
  * chunk unloads and item transfers.
  *
- * <p>The counter is intentionally capped: after {@link #MAX_PITY_COUNT}
- * reforges the pity curve stops growing, so a single item cannot become an
- * infinite Legendary/Unique generator.</p>
+ * <p>This storage cap only bounds the custom-data value. The active curve cap
+ * comes from {@link TieredReforgeProfile#getPityCap()}: netherite stores at
+ * most 7 prior successes (the 8th is guaranteed Unique), while diamond and
+ * low-tier gear stop growing at {@link #MAX_PITY_COUNT}. Old netherite counts
+ * from earlier versions are clamped at read time and are immediately
+ * guarantee-ready.</p>
  */
 public final class TieredReforgeData {
 
     /** Custom-data key used by the tooltip and by {@code /data get}. */
     public static final String COUNT_KEY = "adaptive_difficulty_reforge_count";
 
-    /** Maximum counter value that contributes to the pity curve. */
+    /** Maximum value the custom-data field can store. */
     public static final int MAX_PITY_COUNT = 64;
 
     private TieredReforgeData() {

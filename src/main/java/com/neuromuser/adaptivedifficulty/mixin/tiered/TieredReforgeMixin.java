@@ -4,6 +4,7 @@ import com.neuromuser.adaptivedifficulty.AdaptiveDifficulty;
 import com.neuromuser.adaptivedifficulty.event.TieredContext;
 import com.neuromuser.adaptivedifficulty.event.TieredRarity;
 import com.neuromuser.adaptivedifficulty.event.TieredReforgeData;
+import com.neuromuser.adaptivedifficulty.event.TieredReforgeProfile;
 import draylar.tiered.Tiered;
 import draylar.tiered.api.ModifierUtils;
 import draylar.tiered.api.PotentialAttribute;
@@ -16,17 +17,21 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Gives netherite-ingot reforges a minimum result rarity, prevents them from
- * downgrading an item, and maintains the per-item reforge pity counter. The
- * catalyst is slot 0, the item being reforged is slot 1, and the amethyst
- * shard is slot 2 in TierZ's reforge screen.
+ * Applies the per-profile rarity floor, keeps the per-item reforge counter and
+ * blocks re-forging a Unique item.
  *
- * <p>The counter is only increased after TierZ actually consumes the catalyst
- * and shard. A blocked or failed reforge restores the old tier and consumes
- * nothing, so it must not advance the pity curve. The counter resets to zero
- * on a Unique result and is capped by {@link TieredReforgeData#MAX_PITY_COUNT}.</p>
+ * <p>The catalyst is slot 0, the item being reforged is slot 1, and the
+ * amethyst shard is slot 2 in TierZ's reforge screen. The counter is only
+ * increased after TierZ actually consumes the catalyst and shard. A blocked or
+ * failed reforge restores the old tier and consumes nothing, so it must not
+ * advance the pity curve.</p>
+ *
+ * <p>Unique is terminal: {@code isReforgeReady} is forced to false so TierZ
+ * darkens/disables the button, and {@code reforge} is cancelled as a second
+ * guard against a bypassed client. The counter resets to zero on Unique.</p>
  *
  * <p>This class is skipped by {@code AdaptiveMixinPlugin} when TierZ is
  * absent.</p>
@@ -34,7 +39,22 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(ReforgeScreenHandler.class)
 public class TieredReforgeMixin {
 
-    @Inject(method = "reforge", at = @At("HEAD"))
+    // remap = false: isReforgeReady is a TierZ method, and the 1.3.7 compile
+    // target does not contain it even though the required 1.3.9 runtime does.
+    @Inject(method = "isReforgeReady", at = @At("HEAD"), cancellable = true, remap = false)
+    private void adaptiveDifficulty$blockUniqueReforge(CallbackInfoReturnable<Boolean> cir) {
+        try {
+            ScreenHandler handler = (ScreenHandler) (Object) this;
+            if (currentRank(handler.getSlot(1).getStack()) >= TieredRarity.UNIQUE.getRank()) {
+                cir.setReturnValue(false);
+            }
+        } catch (RuntimeException | LinkageError exception) {
+            // A failed inspection must not block the screen. The reforge-time
+            // guard below still protects the item.
+        }
+    }
+
+    @Inject(method = "reforge", at = @At("HEAD"), cancellable = true, remap = false)
     private void adaptiveDifficulty$beginReforge(CallbackInfo ci) {
         // Clear any value left behind by a previous reforge that threw before
         // reaching its RETURN injection.
@@ -42,29 +62,40 @@ public class TieredReforgeMixin {
         TieredContext.clearReforge();
 
         ScreenHandler handler = (ScreenHandler) (Object) this;
-        ItemStack catalyst = handler.getSlot(0).getStack();
         ItemStack item = handler.getSlot(1).getStack();
+        if (item.isEmpty()) {
+            return;
+        }
 
-        // Capture the pre-reforge counter for the attribute mixin. Every
-        // reforge is tracked, not only netherite ones.
-        TieredContext.beginReforge(item, catalyst.getCount());
+        int currentRank;
+        try {
+            currentRank = currentRank(item);
+        } catch (RuntimeException | LinkageError exception) {
+            AdaptiveDifficulty.LOGGER.warn(
+                    "TierZ reforge rarity could not be read - reforge left unchanged", exception);
+            return;
+        }
+
+        if (currentRank >= TieredRarity.UNIQUE.getRank()) {
+            ci.cancel();
+            return;
+        }
+
+        ItemStack catalyst = handler.getSlot(0).getStack();
+        TieredContext.beginReforge(item, catalyst.getCount(), currentRank);
 
         try {
-            if (!catalyst.isOf(Items.NETHERITE_INGOT)) {
-                return;
-            }
-
-            Identifier currentId = ModifierUtils.getAttributeId(item);
-            int currentRank = TieredRarity.rankOf(currentId, weightOf(currentId));
-            int floor = Math.max(currentRank, TieredRarity.EPIC.getRank());
+            TieredReforgeProfile profile = TieredReforgeProfile.forItem(item.getItem());
+            int floor = profile.getFloorRank(
+                    currentRank, catalyst.isOf(Items.NETHERITE_INGOT));
             TieredContext.setMinRarity(floor);
         } catch (RuntimeException | LinkageError exception) {
             AdaptiveDifficulty.LOGGER.warn(
-                    "TierZ netherite reforge floor could not be applied", exception);
+                    "TierZ reforge floor could not be applied", exception);
         }
     }
 
-    @Inject(method = "reforge", at = @At("RETURN"))
+    @Inject(method = "reforge", at = @At("RETURN"), remap = false)
     private void adaptiveDifficulty$finishReforge(CallbackInfo ci) {
         try {
             ScreenHandler handler = (ScreenHandler) (Object) this;
@@ -91,14 +122,23 @@ public class TieredReforgeMixin {
     }
 
     private static void updateCounter(ItemStack item) {
-        int previous = TieredReforgeData.getCount(item);
+        TieredReforgeProfile profile = TieredReforgeProfile.forItem(item.getItem());
+        int previous = Math.min(profile.getPityCap(), TieredReforgeData.getCount(item));
         Identifier newId = ModifierUtils.getAttributeId(item);
-        int newRank = TieredRarity.rankOf(newId, weightOf(newId));
+        int newRank = newId == null ? -1 : TieredRarity.rankOf(newId, weightOf(newId));
 
         int next = newRank >= TieredRarity.UNIQUE.getRank()
                 ? 0
-                : Math.min(TieredReforgeData.MAX_PITY_COUNT, previous + 1);
+                : Math.min(profile.getPityCap(), previous + 1);
         TieredReforgeData.setCount(item, next);
+    }
+
+    private static int currentRank(ItemStack item) {
+        if (item == null || item.isEmpty()) {
+            return -1;
+        }
+        Identifier id = ModifierUtils.getAttributeId(item);
+        return id == null ? -1 : TieredRarity.rankOf(id, weightOf(id));
     }
 
     private static int weightOf(Identifier id) {
