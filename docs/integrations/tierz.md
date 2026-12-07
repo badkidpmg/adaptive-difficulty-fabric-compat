@@ -271,12 +271,17 @@ An item whose current rarity is Unique cannot be reforged:
 - It is client-only and must remain reflection-only.
 - It applies the netherite floor only to the netherite profile; the netherite
   ingot is not a supported catalyst for diamond/low gear.
-- `ScreenEvents.AFTER_INIT` can fire more than once for a screen instance. The
-  panel keeps a weak set so it never registers duplicate render callbacks.
+- A netherite item cannot be reforged without a netherite ingot. The panel
+  still previews the with-ingot Rare floor and odds in that state and says
+  `Catalyst: netherite ingot required` plus `Odds assume a netherite ingot`;
+  never fall back to `Floor: none` for netherite.
+- `ScreenEvents.AFTER_INIT` fires again after every resize and may fire more
+  than once for a screen instance, after Fabric has recreated the per-screen
+  event instances. Register the render and click callbacks on every
+  `AFTER_INIT`; keep no screen-instance dedupe set.
 - The panel is client-only. A dedicated server must never load it.
-- The panel starts on the **left** at effective GUI scale 4 or higher and on
-  the **right** at scales 1-3. The scale default applies until the player uses
-  the header button; the manual choice then wins for the rest of the client
+- The panel starts on the **left** at every GUI scale. The header button is the
+  only thing that moves it, and the chosen side wins for the rest of the client
   session (it is not persisted across restarts).
 - The panel header has a small `<` / `>` button that switches the panel
   between the left and right sides. This is the generic collision escape hatch
@@ -284,8 +289,10 @@ An item whose current rarity is Unique cannot be reforged:
   or detection path. The click is handled by `ScreenMouseEvents` on the reforge
   screen and consumed before the screen acts on it. There is no keybind.
 - Text is wrapped to the panel width and the panel height grows to fit; the
-  panel is clamped to the screen. Keep labels short and do not reintroduce
-  fixed-height rows that can clip the countdown, lock message or footer.
+  panel is clamped onto the requested side of the screen rather than flipping
+  to the other side when space is tight. Keep labels short and do not
+  reintroduce fixed-height rows that can clip the countdown, lock message or
+  footer.
 - The panel is always drawn on the reforge screen; there is no hide/show
   toggle. The header button is the only collision mechanism.
 - The status line shows the remaining successful reforges until the next

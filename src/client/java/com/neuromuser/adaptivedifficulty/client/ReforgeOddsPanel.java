@@ -19,11 +19,9 @@ import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.WeakHashMap;
 
 /**
@@ -33,12 +31,11 @@ import java.util.WeakHashMap;
  * default TierZ weights with no luck or LevelZ bonuses, so the percentages are
  * labelled approximate. The actual server roll is still authoritative.</p>
  *
- * <p>The panel is always visible on the reforge screen. It starts on the left
- * when the effective GUI scale is 4 or higher and on the right at scales 1-3.
- * A small button in the panel header moves it to the other side, which is the
- * generic escape hatch for recipe-viewer panels (EMI, JEI, REI, ...) that
- * occupy one side of the screen. The manual choice wins for the rest of the
- * client session.</p>
+ * <p>The panel is always visible on the reforge screen and starts on the left
+ * at every GUI scale. A small button in the panel header moves it to the other
+ * side, which is the generic escape hatch for recipe-viewer panels (EMI, JEI,
+ * REI, ...) that occupy one side of the screen. The manual choice wins for the
+ * rest of the client session.</p>
  */
 public final class ReforgeOddsPanel {
 
@@ -53,37 +50,16 @@ public final class ReforgeOddsPanel {
     private static final int SECTION_GAP = 2;
     private static final int SWAP_BUTTON_SIZE = 10;
 
-    /** Effective GUI scale at which the panel starts on the left. */
-    private static final double DEFAULT_LEFT_MIN_SCALE = 4.0;
-
-    private static final Set<Screen> REGISTERED =
-            Collections.newSetFromMap(new WeakHashMap<>());
     private static final Map<Screen, SwapButton> SWAP_BUTTONS = new WeakHashMap<>();
 
-    private static boolean onRight = true;
-    private static boolean userChoseSide = false;
+    private static boolean onRight = false;
 
     private ReforgeOddsPanel() {
     }
 
     /** Moves the panel to the other side of the anvil. */
     public static void switchSide() {
-        userChoseSide = true;
         onRight = !onRight;
-    }
-
-    /**
-     * Applies the scale-based default until the player clicks the header
-     * button. High GUI scales leave little room around the anvil and put
-     * recipe-viewer panels on the right, so scales 4 and above start the
-     * panel on the left. The manual choice then wins for the rest of the
-     * client session.
-     */
-    private static void applyDefaultSide(MinecraftClient client) {
-        if (userChoseSide) {
-            return;
-        }
-        onRight = client.getWindow().getScaleFactor() < DEFAULT_LEFT_MIN_SCALE;
     }
 
     public static void register() {
@@ -91,13 +67,18 @@ public final class ReforgeOddsPanel {
             return;
         }
 
+        // Fabric recreates every per-screen event instance on init and on
+        // resize, then fires AFTER_INIT again. Registering here on every call
+        // keeps the panel alive after a window resize or an EMI/JEI recipe
+        // round-trip; deduplicating by screen instance would silently drop the
+        // callbacks until the anvil is reopened.
         ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
             if (!REFORGE_SCREEN_CLASS.equals(screen.getClass().getName())) {
                 return;
             }
-            if (!REGISTERED.add(screen)) {
-                return;
-            }
+            // The button rectangle from the previous layout is stale after a
+            // resize; drop it until the next render recreates it.
+            SWAP_BUTTONS.remove(screen);
 
             ScreenEvents.afterRender(screen).register(
                     (renderedScreen, context, mouseX, mouseY, tickDelta) ->
@@ -123,7 +104,6 @@ public final class ReforgeOddsPanel {
 
     private static void render(MinecraftClient client, DrawContext context, Screen screen,
                                double mouseX, double mouseY) {
-        applyDefaultSide(client);
         if (!(screen instanceof HandledScreen<?> handled)) {
             return;
         }
@@ -182,25 +162,44 @@ public final class ReforgeOddsPanel {
         int currentRank = TieredClientReflection.getCurrentRank(item);
         // TierZ only accepts a netherite ingot as a catalyst for netherite
         // gear; the profile's ingot branch is unreachable for diamond/low.
-        boolean netheriteIngot = profile == TieredReforgeProfile.NETHERITE
-                && catalyst.isOf(Items.NETHERITE_INGOT);
-        int floor = profile.getFloorRank(currentRank, netheriteIngot);
+        boolean netherite = profile == TieredReforgeProfile.NETHERITE;
+        boolean netheriteIngot = netherite && catalyst.isOf(Items.NETHERITE_INGOT);
+        // A netherite item cannot actually be reforged without its ingot, so
+        // a missing catalyst is not a "floor: none" roll. Preview the
+        // with-ingot floor and odds instead of hiding the real outcome.
+        boolean netheritePreview = netherite && !netheriteIngot;
+        // Netherite always uses its with-ingot branch: either the ingot is
+        // present, or the panel is previewing the roll that the ingot unlocks.
+        int floor = profile.getFloorRank(currentRank, netherite);
 
         before.add(new TextLine(
                 Text.translatable("panel.adaptive-difficulty.prior",
                         count, profile.getDisplayMax()),
                 0xFFE0E0E0, 0));
 
-        Text catalystText = netheriteIngot
-                ? Text.translatable("panel.adaptive-difficulty.catalyst_netherite")
-                : Text.translatable("panel.adaptive-difficulty.catalyst_other");
+        Text catalystText;
+        if (netheritePreview) {
+            catalystText = Text.translatable(
+                    "panel.adaptive-difficulty.catalyst_netherite_required");
+        } else if (netheriteIngot) {
+            catalystText = Text.translatable(
+                    "panel.adaptive-difficulty.catalyst_netherite");
+        } else {
+            catalystText = Text.translatable(
+                    "panel.adaptive-difficulty.catalyst_other");
+        }
         before.add(new TextLine(catalystText, 0xFFB0B0B0, 0));
 
         Text floorText = floor < 0
                 ? Text.translatable("panel.adaptive-difficulty.no_floor")
                 : Text.translatable("panel.adaptive-difficulty.floor",
                         Text.translatable(TieredRarity.byRank(floor).getTranslationKey()));
-        before.add(new TextLine(floorText, 0xFFB0B0B0, SECTION_GAP));
+        before.add(new TextLine(floorText, 0xFFB0B0B0, netheritePreview ? 0 : SECTION_GAP));
+        if (netheritePreview) {
+            before.add(new TextLine(
+                    Text.translatable("panel.adaptive-difficulty.preview_netherite"),
+                    0xFF808080, SECTION_GAP));
+        }
 
         List<Integer> weights = new ArrayList<>(pool.size());
         int[] ranks = new int[pool.size()];
@@ -326,13 +325,12 @@ public final class ReforgeOddsPanel {
     private static int panelLeft(Screen screen, int guiLeft) {
         int right = guiLeft + SCREEN_WIDTH + 6;
         int left = guiLeft - PANEL_WIDTH - 6;
-        int preferred = onRight ? right : left;
-        int alternate = onRight ? left : right;
+        int result = onRight ? right : left;
 
-        int result = preferred;
-        if (result < 2 || result + PANEL_WIDTH > screen.width - 2) {
-            result = alternate;
-        }
+        // Keep the requested side and clamp it onto the screen instead of
+        // silently jumping to the other side. This keeps the default left
+        // placement stable in small windows, where the right side is the one
+        // covered by EMI/JEI.
         if (result < 2) {
             result = 2;
         }

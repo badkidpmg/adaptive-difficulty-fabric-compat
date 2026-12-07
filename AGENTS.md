@@ -305,8 +305,12 @@ startup with and without the mod, the mob-gear balance, suppression when
 - **The client panel must stay reflection-only.** TierZ class names may appear
   only as strings in `TieredClientReflection`/`ReforgeOddsPanel`; a direct
   import breaks clients without TierZ.
-- **`ScreenEvents.AFTER_INIT` can fire more than once for a screen instance.**
-  The panel keeps a weak set so it never registers duplicate render callbacks.
+- **`ScreenEvents.AFTER_INIT` fires again after every resize and may fire more
+  than once for a screen instance.** Fabric recreates the per-screen event
+  instances first, so the panel must register its render and click callbacks on
+  every `AFTER_INIT`. Never deduplicate registrations by screen instance; the
+  old callbacks are gone and the panel would disappear after a resize or an
+  EMI/JEI recipe round-trip.
 - **Do not hand-edit generated tables.** `tools/reforge_metrics.py` is the
   model; `BALANCE.md` is the published output.
 - **Keep the dev-tools suite current.** Every new test or bug fix should

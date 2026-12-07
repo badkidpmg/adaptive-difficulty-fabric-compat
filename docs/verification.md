@@ -100,11 +100,18 @@ The suite covers:
   never in item tooltips.
 - The odds panel shows the guarantee countdown for every profile, wraps long
   text and grows to fit instead of clipping.
-- The panel starts left at effective GUI scale 4+ and right at scales 1-3. The
-  `<` / `>` header button moves it between sides (generic escape hatch for
-  EMI/JEI panels), consumes the click so the screen does not act on it, and the
-  manual choice wins for the rest of the client session. There is no panel
-  keybind.
+- The panel starts on the left at every GUI scale and stays on the requested
+  side in small windows, clamped to the screen edge. The `<` / `>` header
+  button moves it between sides (generic escape hatch for EMI/JEI panels),
+  consumes the click so the screen does not act on it, and the chosen side
+  wins for the rest of the client session. There is no panel keybind.
+- The panel registers its render and click callbacks on every
+  `ScreenEvents.AFTER_INIT`, because Fabric recreates the per-screen event
+  instances on init and resize. It must survive a window resize/move and an
+  EMI/JEI recipe round-trip without closing the anvil.
+- A netherite item without a netherite ingot still previews the with-ingot
+  Rare floor and odds, labelled `Catalyst: netherite ingot required` and
+  `Odds assume a netherite ingot`; it never falls back to `Floor: none`.
 - TierZ's `entityItemModifier` is re-read on every entity load, so toggling it
   takes effect without a restart.
 - A geode also drops vanilla amethyst shards: 1/2/3 on Normal/Hard/Nightmare
@@ -143,7 +150,7 @@ Do not copy the full checklist here. It lives in
 so the test harness and the mod repository cannot drift apart. That section
 covers:
 
-- Netherite floor and the 8-reforge guarantee.
+- Netherite floor and the 16-reforge guarantee.
 - Diamond/low one-level floor, including the negative netherite-ingot test.
 - Unique is terminal.
 - Odds panel states and placement.

@@ -87,7 +87,9 @@ Sources: `event/TieredReforgeProfile.java`, `event/TieredReforgeMath.java`,
   or become Unique. In standard play the reforge button is disabled without
   the ingot because TierZ requires the repair material; the no-floor branch is
   only reachable through a custom datapack `reforge_item` base item, but the
-  16-success guarantee still runs independently.
+  16-success guarantee still runs independently. When the ingot is missing,
+  the odds panel still previews the with-ingot Rare floor and odds and labels
+  them as an ingot preview; it never shows `Floor: none` for netherite.
 - **Catalyst acceptance:** TierZ accepts only the item's repair material (or a
   datapack `reforge_item` base item) in slot 0. A netherite ingot is a valid
   catalyst only for netherite gear; placing one on diamond or low-tier gear
