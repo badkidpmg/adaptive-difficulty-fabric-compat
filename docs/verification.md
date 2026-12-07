@@ -87,10 +87,15 @@ The suite covers:
   button is darkened/disabled and the server-side `reforge` is cancelled.
 - The counter is stored under `adaptive_difficulty_reforge_count`, increments
   only on catalyst-consuming reforges, and resets only on Unique.
-- The client tooltip shows `N/8` for netherite and `N/100` for diamond/low,
-  plus the Unique lock line.
-- The odds panel shows the guarantee countdown for every profile and can be
-  toggled with the `O` keybinding (generic escape hatch for EMI/JEI panels).
+- The odds panel shows `N/8` for netherite and `N/100` for diamond/low, plus
+  the Unique lock line. Reforge count and lock state appear only in the panel,
+  never in item tooltips.
+- The odds panel shows the guarantee countdown for every profile, wraps long
+  text and grows to fit instead of clipping.
+- `O` switches the panel between the left and right sides (generic escape
+  hatch for EMI/JEI panels); the keybind is handled at screen level so it
+  works while the anvil screen is open and is skipped while the rename field
+  has focus.
 - TierZ's `entityItemModifier` is re-read on every entity load, so toggling it
   takes effect without a restart.
 - A geode also drops vanilla amethyst shards: 1/2/3 on Normal/Hard/Nightmare
@@ -117,7 +122,7 @@ The suite covers:
   `tiered.TieredAttributeMixin` and `tiered.TieredReforgeMixin`, and
   `AdaptiveMixinPlugin` skips them when TierZ is absent.
 - Starting the game without TierZ skips the TierZ mixins (no startup crash);
-  the client panel/tooltip fail soft.
+  the client panel fails soft.
 - Documentation roles stay separate: `BALANCE.md` owns numeric tables;
   `README.md` is the user guide; `AGENTS.md` is the agent index; `docs/` holds
   deep dives.
@@ -136,7 +141,7 @@ covers:
 - Difficulty independence with two items or preset counters.
 - Core difficulty: damage, starvation, hunger, XP, persistence and commands.
 - TierZ mob gear.
-- Legendary Gemstones geodes, sockets and kill-rate damping.
+- Legendary Gemstones geodes, sockets and stationary farm damping.
 - No-TierZ/no-Gemstones/dedicated-server compatibility.
 
 Record the result in `VERIFICATION.md`; close the gate only on explicit user

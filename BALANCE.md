@@ -385,27 +385,38 @@ Eligible gear and gems:
 - Legacy `*_gemstone_polished` item ids are aliases for `REFINED`; there is no
   separate polished quality.
 
-### 4.3 Kill-rate farm damping
+### 4.3 Stationary farm damping
 
 ```text
-kills = hostile mobs directly killed by the player in the last 30 seconds
-multiplier = clamp(1 - 0.05 × max(0, kills - 5), 0.25, 1.0)
+window = 60 seconds
+kills = hostile mobs directly killed by the player in the window
+stationary = every counted kill was within 4 blocks (horizontal) of the
+             player's current position
+multiplier = 1.0 if not stationary or kills <= 15
+           = clamp(1 - 0.03 × (kills - 15), 0.25, 1.0)
 ```
 
-| Kills in last 30s | Multiplier |
-|---|---|
-| 0–5 | 100% |
-| 8 | 85% |
-| 10 | 75% |
-| 15 | 50% |
-| 20+ | 25% |
+| Kills in 60 s, stationary | Multiplier |
+|---|---:|
+| 0–15 | 100% |
+| 20 | 85% |
+| 25 | 70% |
+| 30 | 55% |
+| 35 | 40% |
+| 40+ | 25% |
 
 - Only direct player kills count (melee or projectile). Pet kills,
-  environmental deaths and automated damage traps do not build heat.
+  environmental deaths and automated damage traps do not build heat. They also
+  cannot drop geodes, because the geode handler requires a direct player kill.
+- The check uses the killer's position at each kill and the player's current
+  position. Moving more than 4 blocks away restores 100% immediately,
+  including the first kill at the new spot.
 - The window is in-memory and server-side; it resets on server restart.
 - The geode roll runs before the kill is recorded, so a kill never penalizes
   its own drop. The multiplier then applies to subsequent mobs.
 - The multiplier applies to both geode chances and the mob socket chance.
+- `/adaptive damping` prints the current multiplier and the number of direct
+  kills in the window for diagnostics.
 
 ---
 

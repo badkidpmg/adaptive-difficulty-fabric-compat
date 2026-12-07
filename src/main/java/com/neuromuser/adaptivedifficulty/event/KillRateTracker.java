@@ -14,27 +14,42 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Tracks how quickly each player is killing hostile mobs so farm-heavy play can
- * be dampened without punishing normal combat.
+ * Tracks hostile kills made while a player stays in one place, so stationary
+ * farms can be dampened without punishing normal moving combat.
  *
- * <p>The state is intentionally in-memory: it only needs to cover the last few
- * seconds of play and is cleared when the server stops. All calls happen on the
+ * <p>A multiplier below 1.0 requires both:</p>
+ * <ul>
+ *   <li>more than {@link #FREE_KILLS} direct hostile player kills in the last
+ *       {@link #WINDOW_MILLIS} milliseconds; and</li>
+ *   <li>every counted kill was made within {@link #STATIONARY_RADIUS} blocks
+ *       (horizontal) of the player's current position.</li>
+ * </ul>
+ *
+ * <p>Walking away from the kill spot immediately restores the multiplier to
+ * 1.0, including the first kill at the new location. Fully automated kills
+ * (fall, lava, entity cramming, pets) do not count; they also cannot drop
+ * geodes because the geode handler requires a direct player kill.</p>
+ *
+ * <p>The state is intentionally in-memory: it only needs to cover the last
+ * minute of play and is cleared when the server stops. All calls happen on the
  * server thread.</p>
  */
 public final class KillRateTracker {
 
     /** Sliding window used to count recent hostile kills. */
-    private static final long WINDOW_MILLIS = 30_000L;
+    private static final long WINDOW_MILLIS = 60_000L;
     /** Kills inside the window that are not penalized. */
-    private static final int FREE_KILLS = 5;
+    private static final int FREE_KILLS = 15;
+    /** Horizontal radius that still counts as staying in one place. */
+    private static final double STATIONARY_RADIUS = 4.0;
     /** Multiplier lost per kill above {@link #FREE_KILLS}. */
-    private static final double PENALTY_PER_KILL = 0.05;
+    private static final double PENALTY_PER_KILL = 0.03;
     /** Farms keep working, but at no less than a quarter of the normal rate. */
     private static final double MIN_MULTIPLIER = 0.25;
     /** Stale-entry sweep cadence, to keep the map from growing forever. */
     private static final int SWEEP_INTERVAL_TICKS = 20;
 
-    private static final Map<UUID, Deque<Long>> KILLS = new HashMap<>();
+    private static final Map<UUID, Deque<Kill>> KILLS = new HashMap<>();
     private static int sweepTicker;
 
     private KillRateTracker() {
@@ -42,23 +57,45 @@ public final class KillRateTracker {
 
     /**
      * @return a multiplier in [{@link #MIN_MULTIPLIER}, 1.0] applied on top of
-     *         difficulty-scaled reward chances.
+     *         difficulty-scaled reward chances. Moving players always get 1.0.
      */
     public static float getMultiplier(PlayerEntity player) {
-        Deque<Long> kills = KILLS.get(player.getUuid());
+        Deque<Kill> kills = KILLS.get(player.getUuid());
         if (kills == null) {
             return 1.0f;
         }
 
         prune(kills, System.currentTimeMillis());
-        int excessKills = Math.max(0, kills.size() - FREE_KILLS);
+        if (kills.size() <= FREE_KILLS) {
+            return 1.0f;
+        }
+        if (!allWithinRadius(kills, player)) {
+            return 1.0f;
+        }
+
+        int excessKills = kills.size() - FREE_KILLS;
         double multiplier = 1.0 - PENALTY_PER_KILL * excessKills;
         return (float) Math.max(MIN_MULTIPLIER, multiplier);
     }
 
     /**
-     * Records a hostile mob kill. Only direct player kills count, so pet kills,
-     * environmental deaths and automated damage traps do not build heat.
+     * @return direct hostile player kills currently inside the window, after
+     *         pruning. Used by the {@code /adaptive damping} diagnostic.
+     */
+    public static int getRecentKills(PlayerEntity player) {
+        Deque<Kill> kills = KILLS.get(player.getUuid());
+        if (kills == null) {
+            return 0;
+        }
+        prune(kills, System.currentTimeMillis());
+        return kills.size();
+    }
+
+    /**
+     * Records a hostile mob kill. Only direct player kills count, so pet
+     * kills, environmental deaths and automated damage traps do not build
+     * heat. The killer's position is recorded, not the mob's, so the
+     * stationary check measures player movement.
      */
     public static void onLivingEntityDeath(LivingEntity entity, DamageSource source) {
         if (!(entity instanceof HostileEntity)) {
@@ -70,9 +107,9 @@ public final class KillRateTracker {
         }
 
         long now = System.currentTimeMillis();
-        Deque<Long> kills = KILLS.computeIfAbsent(killer.getUuid(), uuid -> new ArrayDeque<>());
+        Deque<Kill> kills = KILLS.computeIfAbsent(killer.getUuid(), uuid -> new ArrayDeque<>());
         prune(kills, now);
-        kills.addLast(now);
+        kills.addLast(new Kill(now, killer.getX(), killer.getZ()));
     }
 
     /**
@@ -95,10 +132,27 @@ public final class KillRateTracker {
         sweepTicker = 0;
     }
 
-    private static void prune(Deque<Long> kills, long now) {
+    private static boolean allWithinRadius(Deque<Kill> kills, PlayerEntity player) {
+        double limit = STATIONARY_RADIUS * STATIONARY_RADIUS;
+        double playerX = player.getX();
+        double playerZ = player.getZ();
+        for (Kill kill : kills) {
+            double dx = kill.x() - playerX;
+            double dz = kill.z() - playerZ;
+            if (dx * dx + dz * dz > limit) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static void prune(Deque<Kill> kills, long now) {
         long cutoff = now - WINDOW_MILLIS;
-        while (!kills.isEmpty() && kills.peekFirst() < cutoff) {
+        while (!kills.isEmpty() && kills.peekFirst().time() < cutoff) {
             kills.pollFirst();
         }
+    }
+
+    private record Kill(long time, double x, double z) {
     }
 }

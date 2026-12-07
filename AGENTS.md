@@ -61,7 +61,7 @@ grep '^minecraft_version=' gradle.properties
 | [`BALANCE.md`](BALANCE.md) | **Single source of truth for every numeric balance table.** Generated reforge tables come from `tools/reforge_metrics.py`. |
 | [`docs/architecture.md`](docs/architecture.md) | Core difficulty, player data, damage/hunger/XP, commands. Read before editing core classes. |
 | [`docs/integrations/tierz.md`](docs/integrations/tierz.md) | TierZ route, upstream API map, mob gear, reforge, Unique lock, odds panel. Read before editing `event/Tiered*`, `mixin/tiered/*`, `AdaptiveMixinPlugin` or the client panel. |
-| [`docs/integrations/legendary-gemstones.md`](docs/integrations/legendary-gemstones.md) | Gemstones route, upstream API map, geodes, socketing, kill-rate damping. Read before editing the Gemstones handlers or `KillRateTracker`. |
+| [`docs/integrations/legendary-gemstones.md`](docs/integrations/legendary-gemstones.md) | Gemstones route, upstream API map, geodes, socketing, stationary farm damping. Read before editing the Gemstones handlers or `KillRateTracker`. |
 | [`docs/verification.md`](docs/verification.md) | Automated/static checklist and the manual-gate summary. |
 | [`VERIFICATION.md`](VERIFICATION.md) | Persistent manual-verification status for the current change. |
 | [`../adaptive-difficulty-dev-tools/README.md`](../adaptive-difficulty-dev-tools/README.md#manual-verification) | Full step-by-step manual checklist. |
@@ -89,7 +89,7 @@ src/main/java/com/neuromuser/adaptivedifficulty/
 ├── command/AdaptiveCommand.java   # /adaptive commands
 ├── event/ExperienceHandler.java   # Nearby-player mob XP bonus
 ├── event/Gemstone*Handler.java    # Optional Legendary Gemstones geodes/sockets
-├── event/KillRateTracker.java     # Per-player kill-rate damping
+├── event/KillRateTracker.java     # Per-player stationary-farm damping
 ├── event/Tiered*Handler.java      # Optional TierZ mob gear (reflection-only)
 ├── event/TieredContext.java       # Thread-local TierZ roll/reforge context
 ├── event/TieredRarity.java        # TierZ rarity ladder and translation keys
@@ -99,7 +99,7 @@ src/main/java/com/neuromuser/adaptivedifficulty/
 └── network/                       # CCA player difficulty data
 
 src/client/java/com/neuromuser/adaptivedifficulty/client/
-├── AdaptiveDifficultyClient.java  # Tooltip and client hook registration
+├── AdaptiveDifficultyClient.java  # Client hook and panel keybind registration
 ├── ReforgeOddsPanel.java          # Side panel on the TierZ reforge screen
 └── TieredClientReflection.java    # Reflection-only TierZ client access
 
@@ -314,7 +314,7 @@ startup with and without the mod, the mob-gear balance, suppression when
 - Keep the TierZ mob-gear table in sync with `TieredMobGearHandler` and
   `Difficulty#getTieredzRarityBuff`; the netherite floor is **Rare** plus no
   downgrade.
-- Keep the geode, socket and kill-rate tables in sync with their handlers.
+- Keep the geode, socket and stationary-damping tables in sync with their handlers.
 - When TierZ's `tieredPending` field, reforge slot layout,
   `isReforgeReady`/`reforge` signatures or `SortList` call shape changes,
   update `TieredMobGearHandler`, `TieredReforgeMixin`,

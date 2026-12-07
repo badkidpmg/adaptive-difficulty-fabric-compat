@@ -22,7 +22,7 @@ registers, in this order:
 5. If `tiered` is loaded: `ServerEntityEvents.ENTITY_LOAD` for
    `TieredMobGearHandler`.
 
-Do not reorder the geode roll and the kill-rate record. A kill must never
+Do not reorder the geode roll and the kill record. A kill must never
 penalize its own drop.
 
 ## Difficulty model
@@ -121,4 +121,4 @@ core class's constant pool. See the conventions in
   skipped once health is at or below it.
 - The XP multiplier uses the highest nearby player, not an average.
 - Integration registration order is part of the behaviour; keep the geode
-  roll before the kill-rate record.
+  roll before the farm-tracker record.

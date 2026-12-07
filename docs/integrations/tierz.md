@@ -218,13 +218,11 @@ An item whose current rarity is Unique cannot be reforged:
   is total-preserving; do not replace it with a plain division at the final
   sort.
 
-### Tooltip and storage
+### Storage
 
-- `AdaptiveDifficultyClient` shows prior successes as `N/8` for netherite and
-  `N/100` for diamond/low while the counter is above zero, plus a purple
-  `Unique — reforge locked` line.
-- Lang keys: `tooltip.adaptive-difficulty.reforge_count`,
-  `tooltip.adaptive-difficulty.reforge_locked`.
+- The reforge count and Unique lock text are shown **only** in the odds panel
+  on the reforge screen. There is no `ItemTooltipCallback`; do not add reforge
+  lines to item tooltips.
 - Storage key: `adaptive_difficulty_reforge_count`.
 
 ## Odds panel
@@ -241,9 +239,18 @@ An item whose current rarity is Unique cannot be reforged:
 - `ScreenEvents.AFTER_INIT` can fire more than once for a screen instance. The
   panel keeps a weak set so it never registers duplicate render callbacks.
 - The panel is client-only. A dedicated server must never load it.
-- `O` (rebindable under Controls → Adaptive Difficulty) toggles the panel.
-  This is the generic collision escape hatch for recipe-viewer panels (EMI,
-  JEI, REI, …); do not add a mod-specific offset or detection path.
+- `O` (rebindable under Controls → Adaptive Difficulty) switches the panel
+  between the left and right sides. This is the generic collision escape hatch
+  for recipe-viewer panels (EMI, JEI, REI, …); do not add a mod-specific offset
+  or detection path. The press is handled by `ScreenKeyboardEvents` /
+  `ScreenMouseEvents` on the reforge screen because vanilla keybinds are not
+  delivered while a screen is open. The anvil rename field is skipped so typing
+  `o` does not move the panel.
+- Text is wrapped to the panel width and the panel height grows to fit; the
+  panel is clamped to the screen. Keep labels short and do not reintroduce
+  fixed-height rows that can clip the countdown, lock message or footer.
+- The panel is always drawn on the reforge screen; there is no hide/show
+  toggle. The side switch is the only collision mechanism.
 - The status line shows the remaining successful reforges until the next
   guaranteed Unique for every profile. The panel denominator comes from
   `TieredReforgeProfile#getDisplayMax()`.

@@ -38,6 +38,7 @@ all scale with that choice.
 | Command | Permission | Description |
 |---|---|---|
 | `/adaptive` | Everyone | Show your current difficulty. |
+| `/adaptive damping` | Everyone | Show your current farm-damping multiplier and direct hostile kill count. |
 | `/adaptive <player>` | Level 2 (operator) | Show another player's difficulty. |
 | `/adaptive <player> <difficulty>` | Level 2 (operator) | Set a player's difficulty (`peaceful`, `easy`, `normal`, `hard`, `nightmare`). |
 
@@ -45,6 +46,7 @@ Examples:
 
 ```text
 /adaptive
+/adaptive damping
 /adaptive Steve
 /adaptive Steve nightmare
 ```
@@ -62,13 +64,13 @@ Optional integration for TierZ. TierZ is not bundled; install **TierZ 1.3.9 or n
 **Reforge floor and guarantee.**
 - Netherite gear can only be reforged with a **netherite ingot** in the catalyst slot. That floor is **Rare** and never drops below the item's current rarity.
 - Diamond and low-tier gear can lose at most **one rarity level** per reforge. Their catalyst must be the item's repair material (for example diamond for diamond gear); a netherite ingot is accepted only for netherite gear and leaves the reforge button disabled on other profiles.
-- The 8th successful netherite reforge is **guaranteed Unique**. Each prior success adds `1/7` to the next reforge's Unique chance (`0/7 … 7/7`); the tooltip shows prior successes as `N/8`.
+- The 8th successful netherite reforge is **guaranteed Unique**. Each prior success adds `1/7` to the next reforge's Unique chance (`0/7 … 7/7`); the reforge panel shows prior successes as `N/8`.
 - **Unique is terminal.** A Unique item cannot be reforged: the button is darkened and disabled, the server-side reforge is blocked, and the counter resets to 0.
 - A blocked or failed roll consumes nothing and does not advance the counter. Old netherite counters are clamped to 7 prior successes, so legacy items are immediately guarantee-ready.
 
-**Per-item pity.** Every item stores its successful reforge count in `minecraft:custom_data` under `adaptive_difficulty_reforge_count`. The counter survives closing the anvil, chunk unloads and item transfers. Diamond gear has a **0.5%** Unique chance from the first reforge, ramping on a power-5 curve to a **guaranteed Unique on the 100th successful reforge**; low-tier gear starts at **0.1%** and follows a power-6 ramp to the same 100-success guarantee. The tooltip and panel show `N/100` for those profiles. Diamond/low pity is scaled ×10 internally so fractional per-reforge bonuses survive TierZ's integer weights. **Full tables and cumulative odds:** [BALANCE.md §3](BALANCE.md#3-tierz-player-reforge).
+**Per-item pity.** Every item stores its successful reforge count in `minecraft:custom_data` under `adaptive_difficulty_reforge_count`. The counter survives closing the anvil, chunk unloads and item transfers. Diamond gear has a **0.5%** Unique chance from the first reforge, ramping on a power-5 curve to a **guaranteed Unique on the 100th successful reforge**; low-tier gear starts at **0.1%** and follows a power-6 ramp to the same 100-success guarantee. The reforge panel shows `N/100` for those profiles. Diamond/low pity is scaled ×10 internally so fractional per-reforge bonuses survive TierZ's integer weights. **Full tables and cumulative odds:** [BALANCE.md §3](BALANCE.md#3-tierz-player-reforge).
 
-**Reforge odds panel.** On the TierZ reforge screen only, a side panel shows the current item's prior reforges, the active floor and catalyst, and the approximate odds for each rarity on the next reforge. It is labelled approximate because it models TierZ's default weights without luck or LevelZ bonuses. Unique items show a locked message. Press **O** (rebindable under Controls → Adaptive Difficulty) to hide or show the panel; this is a generic escape hatch for recipe-viewer panels such as EMI or JEI that share the screen. The panel is client-side only.
+**Reforge odds panel.** On the TierZ reforge screen only, a side panel shows the current item's prior reforges, the active floor and catalyst, and the approximate odds for each rarity on the next reforge. It is labelled approximate because it models TierZ's default weights without luck or LevelZ bonuses. Unique items show a locked message. Press **O** (rebindable under Controls → Adaptive Difficulty) to move the panel between the left and right sides; this is a generic escape hatch for recipe-viewer panels such as EMI or JEI that occupy one side of the screen. The panel is client-side only and never appears in item tooltips.
 
 > Build note: the project compiles against the TierZ 1.3.7 API because the 1.3.9 jar was built with a newer Loom version. Runtime behavior requires **TierZ 1.3.9+** for the `tieredPending` mob pass and `isReforgeReady`. Older TierZ versions are unsupported and may fail during mixin application, so install 1.3.9 or newer.
 
@@ -96,7 +98,7 @@ The integration is a soft dependency: no Gemstones classes are referenced at com
 **Drop chances:** 0% at Peaceful/Easy, rising to 15% stone and 7% deepslate at Nightmare. **Full tables:** [BALANCE.md §4.1](BALANCE.md#41-geode-drops).
 
 - **Looting:** deepslate chance is multiplied by `1 + 0.25 × level` (equipped gear counts, via `EnchantmentHelper.getEquipmentLevel`) and capped at 20%.
-- **Farm damping:** both chances are multiplied by the [kill-rate multiplier](#kill-rate-farm-damping) after the Looting bonus and the 20% cap.
+- **Farm damping:** both chances are multiplied by the [stationary-farm multiplier](#stationary-farm-damping) after the Looting bonus and the 20% cap.
 - **Design intent:** 0% at low difficulty keeps early-game mining the primary geode source; stone scales with difficulty; deepslate is the endgame / deep-cave reward.
 - **Tuning:** all constants live at the top of `event/GemstoneDropHandler.java`.
 
@@ -120,25 +122,29 @@ The integration is a soft dependency: no Gemstones classes are referenced at com
   - Armor: RUBY (max health), TOPAZ (armor/toughness), PYRITE (evasion), CELESTINE (movement speed), OPAL (attack damage, with a max-health penalty).
 - **Elite mobs:** raid captains, patrol leaders, and wither skeletons. On Nightmare they roll better qualities and may receive a single RADIANT gem.
 - **No POLISHED tier:** Legendary Gemstones' qualities are CRUDE → REFINED → FLAWLESS → RADIANT. Its legacy `*_gemstone_polished` items are aliases for REFINED, so there is no separate polished step.
-- **Farm damping:** the socket chance is multiplied by the [kill-rate multiplier](#kill-rate-farm-damping) evaluated when the mob loads.
+- **Farm damping:** the socket chance is multiplied by the [stationary-farm multiplier](#stationary-farm-damping) evaluated when the mob loads.
 - **Tuning:** all balance constants live at the top of `event/GemstoneMobSocketHandler.java`.
 
-#### Kill-rate farm damping
+#### Stationary farm damping
 
-Both rewards read a per-player hostile-kill window:
+Both rewards read a per-player hostile-kill window that only penalizes players who stay in one spot:
 
 ```text
-kills = hostile mobs directly killed by the player in the last 30 seconds
-multiplier = clamp(1 - 0.05 × max(0, kills - 5), 0.25, 1.0)
+kills = hostile mobs directly killed by the player in the last 60 seconds
+stationary = every counted kill was within 4 blocks (horizontal) of the player
+multiplier = 1.0 if moving or kills <= 15
+           = clamp(1 - 0.03 × (kills - 15), 0.25, 1.0)
 ```
 
-**Full multiplier table:** [BALANCE.md §4.3](BALANCE.md#43-kill-rate-farm-damping).
+**Full multiplier table:** [BALANCE.md §4.3](BALANCE.md#43-stationary-farm-damping).
 
-- Every player gets 5 free kills per 30 seconds; each additional kill removes 5 percentage points, down to a floor of 25%.
+- Normal moving combat is never dampened. 15 direct kills per minute are free while stationary; each additional stationary kill removes 3 percentage points, down to a floor of 25%.
+- Moving more than 4 blocks from the recorded kill spots restores 100% immediately, including the first kill at the new location.
 - Only direct player kills count (melee or projectile). Pet kills, environmental deaths and automated damage traps do not build heat.
 - The window is in-memory and server-side (`event/KillRateTracker.java`); it survives relogs within the window and resets on server restart.
 - The kill is recorded **after** its own geode roll, so a kill never penalizes its own drop. The multiplier then applies to the next mobs that spawn.
-- With the 25% floor, farming still works, just at a quarter of the normal rate.
+- `/adaptive damping` prints your current multiplier and kill count for diagnostics.
+- With the 25% floor, stationary farming still works, just at a quarter of the normal rate.
 
 TierZ and Legendary Gemstones are both listed under `"suggests"` in `fabric.mod.json`, so neither is required.
 
@@ -182,7 +188,7 @@ src/main/java/com/neuromuser/adaptivedifficulty/
 ├── event/ExperienceHandler.java   # Nearby-player mob XP bonus
 ├── event/GemstoneDropHandler.java # Optional Legendary Gemstones geode drops
 ├── event/GemstoneMobSocketHandler.java # Optional gem socketing on mob gear
-├── event/KillRateTracker.java     # Per-player kill-rate damping for Gemstones rewards
+├── event/KillRateTracker.java     # Per-player stationary-farm damping for Gemstones rewards
 ├── event/TieredMobGearHandler.java # Optional TierZ hostile mob gear scaling
 ├── event/TieredContext.java        # Thread-local TierZ roll and reforge context
 ├── event/TieredRarity.java         # TierZ rarity ranks
@@ -194,7 +200,7 @@ src/main/java/com/neuromuser/adaptivedifficulty/
 └── network/                       # Cardinal Components player difficulty data
 
 src/client/java/com/neuromuser/adaptivedifficulty/
-├── client/AdaptiveDifficultyClient.java # Tooltip and client hook registration
+├── client/AdaptiveDifficultyClient.java # Client hook and panel keybind registration
 ├── client/ReforgeOddsPanel.java         # Side panel on the TierZ reforge screen
 └── client/TieredClientReflection.java   # Reflection-only TierZ data access
 
@@ -209,7 +215,7 @@ BALANCE.md                          # Single source of truth for balance tables
 - TierZ's built-in hostile-mob modifier pass is suppressed so difficulty controls modifier presence; mobs outside the hostile hierarchy keep TierZ defaults.
 - The netherite reforge floor is difficulty-independent and requires a netherite ingot. It is **Rare** and never lowers an item below its current rarity; if the item's attribute pool cannot reach that rarity, the best available rarity is used. The ingot is a valid catalyst only for netherite gear; diamond and low-tier gear use their own repair material.
 - Reforge pity is stored in item custom data and is difficulty-independent. Unique is applied as an exact final-sort share, so the one-level floor cannot amplify it. A Unique item is terminal and cannot be reforged.
-- The reforge-count tooltip and odds panel are registered by the client entrypoint only, so dedicated servers never load client tooltip or screen classes. The panel reads TierZ through reflection and is skipped when TierZ is absent.
+- The reforge odds panel and its side-switch keybind are registered by the client entrypoint only, so dedicated servers never load client screen or keybinding classes. The panel reads TierZ through reflection and is skipped when TierZ is absent. Reforge count and lock state appear only in the panel, never in item tooltips.
 - External items are resolved through the registry at use time, so mod-load order cannot cache a stale item reference.
 - Geode drops are intentionally limited to hostile mobs killed by players to avoid passive mob-farm exploits.
 - Geodes are capped at one per kill to keep progression predictable.

@@ -4,6 +4,7 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.context.CommandContext;
 import com.neuromuser.adaptivedifficulty.Difficulty;
 import com.neuromuser.adaptivedifficulty.DifficultyHelper;
+import com.neuromuser.adaptivedifficulty.event.KillRateTracker;
 import net.minecraft.command.argument.EntityArgumentType;
 import net.minecraft.server.command.CommandManager;
 import net.minecraft.server.command.ServerCommandSource;
@@ -30,6 +31,8 @@ public class AdaptiveCommand {
         }
 
         command = command.then(targetArgument.requires(source -> source.hasPermissionLevel(2)));
+        command = command.then(CommandManager.literal("damping")
+                .executes(AdaptiveCommand::showDamping));
         dispatcher.register(command);
     }
 
@@ -51,6 +54,29 @@ public class AdaptiveCommand {
                 target.getName().getString() + "'s difficulty: " + difficulty.getDisplayName();
 
         ctx.getSource().sendFeedback(() -> Text.literal(message), false);
+        return 1;
+    }
+
+    private static int showDamping(CommandContext<ServerCommandSource> ctx) {
+        ServerPlayerEntity player;
+        try {
+            player = ctx.getSource().getPlayerOrThrow();
+        } catch (Exception e) {
+            ctx.getSource().sendError(Text.literal("This command must be run by a player"));
+            return 0;
+        }
+
+        int kills = KillRateTracker.getRecentKills(player);
+        int percent = Math.round(KillRateTracker.getMultiplier(player) * 100.0f);
+        String message = "Farm damping: " + percent + "% ("
+                + kills + " direct kills in the last 60s";
+        if (percent < 100) {
+            message += ", stationary";
+        }
+        message += ")";
+
+        String feedback = message;
+        ctx.getSource().sendFeedback(() -> Text.literal(feedback), false);
         return 1;
     }
 

@@ -192,26 +192,37 @@ works without a prior Jewelry Table step.
   nothing on mobs.
 - `MYTHIC` and `AMPLIFIER` gems: they bypass the quality ladder.
 
-## Kill-rate farm damping
+## Stationary farm damping
 
 Source: `event/KillRateTracker.java`. Table:
-[`BALANCE.md §4.3`](../../BALANCE.md#43-kill-rate-farm-damping).
+[`BALANCE.md §4.3`](../../BALANCE.md#43-stationary-farm-damping).
 
-- **Window:** `WINDOW_MILLIS = 30_000`, in-memory
-  `Map<UUID, Deque<Long>>` on the server thread. Cleared on `SERVER_STOPPED`;
+- **Window:** `WINDOW_MILLIS = 60_000`, in-memory
+  `Map<UUID, Deque<Kill>>` on the server thread. Cleared on `SERVER_STOPPED`;
   swept every 20 ticks by `ServerTickEvents.END_SERVER_TICK`.
 - **Counting:** only `HostileEntity` deaths whose `DamageSource#getAttacker()`
   is a `ServerPlayerEntity` (melee or projectile). Pet kills and environmental
   deaths do not count.
-- **Formula:** `multiplier = clamp(1 - 0.05 * max(0, kills - 5), 0.25, 1.0)`.
+- **Stationary check:** every counted kill must be within
+  `STATIONARY_RADIUS = 4.0` blocks horizontally of the player's current
+  position. The tracker stores the killer's position at each kill, so walking
+  more than 4 blocks away from the old spot immediately restores 100%,
+  including the first kill at the new location. Height is ignored.
+- **Formula:** `multiplier = 1.0` when not stationary or `kills <= 15`;
+  otherwise `clamp(1 - 0.03 * (kills - 15), 0.25, 1.0)`. Moving combat is never
+  dampened.
 - **Consumers:** `GemstoneMobSocketHandler` multiplies the socket chance at mob
   load; `GemstoneDropHandler` multiplies both geode chances at kill time.
 - **Ordering rule:** the geode roll runs before `KillRateTracker` records the
   kill, so a kill never penalizes its own drop. Do not reorder these two calls
   in `AdaptiveDifficulty`.
-- **Known limitation:** automated kill chambers that do not use direct player
-  damage do not build heat. Switching to "all hostile deaths near a player"
-  would be a small, isolated change.
+- **Diagnostic:** `/adaptive damping` prints the current multiplier and direct
+  kill count for the issuing player.
+- **Known limitation:** a player who kills from a fixed spot with ranged
+  attacks is dampened even if the mobs come from far away; a player who
+  deliberately steps more than 4 blocks between kills avoids the penalty. The
+  goal is to stop unattended stationary farms without penalizing normal
+  movement, not to defeat every possible macro.
 
 ## Drift checklist
 
