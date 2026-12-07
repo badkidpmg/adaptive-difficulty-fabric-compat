@@ -92,10 +92,9 @@ The suite covers:
   never in item tooltips.
 - The odds panel shows the guarantee countdown for every profile, wraps long
   text and grows to fit instead of clipping.
-- `O` switches the panel between the left and right sides (generic escape
-  hatch for EMI/JEI panels); the keybind is handled at screen level so it
-  works while the anvil screen is open and is skipped while the rename field
-  has focus.
+- The `<` / `>` header button moves the panel between the left and right sides
+  (generic escape hatch for EMI/JEI panels) and consumes the click so the
+  screen does not act on it. There is no panel keybind.
 - TierZ's `entityItemModifier` is re-read on every entity load, so toggling it
   takes effect without a restart.
 - A geode also drops vanilla amethyst shards: 1/2/3 on Normal/Hard/Nightmare

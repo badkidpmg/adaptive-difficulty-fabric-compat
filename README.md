@@ -70,7 +70,7 @@ Optional integration for TierZ. TierZ is not bundled; install **TierZ 1.3.9 or n
 
 **Per-item pity.** Every item stores its successful reforge count in `minecraft:custom_data` under `adaptive_difficulty_reforge_count`. The counter survives closing the anvil, chunk unloads and item transfers. Diamond gear has a **0.5%** Unique chance from the first reforge, ramping on a power-5 curve to a **guaranteed Unique on the 100th successful reforge**; low-tier gear starts at **0.1%** and follows a power-6 ramp to the same 100-success guarantee. The reforge panel shows `N/100` for those profiles. Diamond/low pity is scaled ×10 internally so fractional per-reforge bonuses survive TierZ's integer weights. **Full tables and cumulative odds:** [BALANCE.md §3](BALANCE.md#3-tierz-player-reforge).
 
-**Reforge odds panel.** On the TierZ reforge screen only, a side panel shows the current item's prior reforges, the active floor and catalyst, and the approximate odds for each rarity on the next reforge. It is labelled approximate because it models TierZ's default weights without luck or LevelZ bonuses. Unique items show a locked message. Press **O** (rebindable under Controls → Adaptive Difficulty) to move the panel between the left and right sides; this is a generic escape hatch for recipe-viewer panels such as EMI or JEI that occupy one side of the screen. The panel is client-side only and never appears in item tooltips.
+**Reforge odds panel.** On the TierZ reforge screen only, a side panel shows the current item's prior reforges, the active floor and catalyst, and the approximate odds for each rarity on the next reforge. It is labelled approximate because it models TierZ's default weights without luck or LevelZ bonuses. Unique items show a locked message. Click the small `<` / `>` button in the panel header to move the panel between the left and right sides; this is a generic escape hatch for recipe-viewer panels such as EMI or JEI that occupy one side of the screen. The panel is client-side only and never appears in item tooltips.
 
 > Build note: the project compiles against the TierZ 1.3.7 API because the 1.3.9 jar was built with a newer Loom version. Runtime behavior requires **TierZ 1.3.9+** for the `tieredPending` mob pass and `isReforgeReady`. Older TierZ versions are unsupported and may fail during mixin application, so install 1.3.9 or newer.
 
@@ -200,7 +200,7 @@ src/main/java/com/neuromuser/adaptivedifficulty/
 └── network/                       # Cardinal Components player difficulty data
 
 src/client/java/com/neuromuser/adaptivedifficulty/
-├── client/AdaptiveDifficultyClient.java # Client hook and panel keybind registration
+├── client/AdaptiveDifficultyClient.java # Client hook registration
 ├── client/ReforgeOddsPanel.java         # Side panel on the TierZ reforge screen
 └── client/TieredClientReflection.java   # Reflection-only TierZ data access
 
@@ -215,7 +215,7 @@ BALANCE.md                          # Single source of truth for balance tables
 - TierZ's built-in hostile-mob modifier pass is suppressed so difficulty controls modifier presence; mobs outside the hostile hierarchy keep TierZ defaults.
 - The netherite reforge floor is difficulty-independent and requires a netherite ingot. It is **Rare** and never lowers an item below its current rarity; if the item's attribute pool cannot reach that rarity, the best available rarity is used. The ingot is a valid catalyst only for netherite gear; diamond and low-tier gear use their own repair material.
 - Reforge pity is stored in item custom data and is difficulty-independent. Unique is applied as an exact final-sort share, so the one-level floor cannot amplify it. A Unique item is terminal and cannot be reforged.
-- The reforge odds panel and its side-switch keybind are registered by the client entrypoint only, so dedicated servers never load client screen or keybinding classes. The panel reads TierZ through reflection and is skipped when TierZ is absent. Reforge count and lock state appear only in the panel, never in item tooltips.
+- The reforge odds panel is registered by the client entrypoint only, so dedicated servers never load client screen classes. The panel reads TierZ through reflection and is skipped when TierZ is absent. Reforge count and lock state appear only in the panel, never in item tooltips.
 - External items are resolved through the registry at use time, so mod-load order cannot cache a stale item reference.
 - Geode drops are intentionally limited to hostile mobs killed by players to avoid passive mob-farm exploits.
 - Geodes are capped at one per kill to keep progression predictable.

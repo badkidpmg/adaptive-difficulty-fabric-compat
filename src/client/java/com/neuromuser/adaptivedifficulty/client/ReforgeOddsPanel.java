@@ -4,28 +4,25 @@ import com.neuromuser.adaptivedifficulty.event.TieredRarity;
 import com.neuromuser.adaptivedifficulty.event.TieredReforgeData;
 import com.neuromuser.adaptivedifficulty.event.TieredReforgeMath;
 import com.neuromuser.adaptivedifficulty.event.TieredReforgeProfile;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
-import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.ingame.HandledScreen;
-import net.minecraft.client.gui.widget.TextFieldWidget;
-import net.minecraft.client.option.KeyBinding;
-import net.minecraft.client.util.InputUtil;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.screen.ScreenHandler;
 import net.minecraft.text.OrderedText;
 import net.minecraft.text.Text;
+import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 
@@ -36,10 +33,10 @@ import java.util.WeakHashMap;
  * default TierZ weights with no luck or LevelZ bonuses, so the percentages are
  * labelled approximate. The actual server roll is still authoritative.</p>
  *
- * <p>The panel is always visible on the reforge screen. The rebindable panel
- * key switches it between the left and right sides instead of hiding it, which
- * is the generic escape hatch for recipe-viewer panels (EMI, JEI, REI, ...)
- * that occupy one side of the screen.</p>
+ * <p>The panel is always visible on the reforge screen. A small button in the
+ * panel header moves it between the left and right sides, which is the generic
+ * escape hatch for recipe-viewer panels (EMI, JEI, REI, ...) that occupy one
+ * side of the screen.</p>
  */
 public final class ReforgeOddsPanel {
 
@@ -52,15 +49,13 @@ public final class ReforgeOddsPanel {
     private static final int LINE = 10;
     private static final int ROW = 12;
     private static final int SECTION_GAP = 2;
-
-    /** Ignore key repeats and rapid double-taps while the side animation runs. */
-    private static final long SIDE_SWITCH_DEBOUNCE_MILLIS = 150L;
+    private static final int SWAP_BUTTON_SIZE = 10;
 
     private static final Set<Screen> REGISTERED =
             Collections.newSetFromMap(new WeakHashMap<>());
+    private static final Map<Screen, SwapButton> SWAP_BUTTONS = new WeakHashMap<>();
 
     private static boolean onRight = true;
-    private static long lastSideSwitch;
 
     private ReforgeOddsPanel() {
     }
@@ -70,11 +65,7 @@ public final class ReforgeOddsPanel {
         onRight = !onRight;
     }
 
-    public static boolean isOnRight() {
-        return onRight;
-    }
-
-    public static void register(KeyBinding sideKey) {
+    public static void register() {
         if (!FabricLoader.getInstance().isModLoaded("tiered")) {
             return;
         }
@@ -89,54 +80,28 @@ public final class ReforgeOddsPanel {
 
             ScreenEvents.afterRender(screen).register(
                     (renderedScreen, context, mouseX, mouseY, tickDelta) ->
-                            render(client, context, renderedScreen));
+                            render(client, context, renderedScreen, mouseX, mouseY));
 
-            // Keybinds are not delivered to open screens, so the side switch
-            // must be handled by the screen itself. Comparing against the
-            // bound key keeps the Controls entry rebindable.
-            ScreenKeyboardEvents.allowKeyPress(screen).register(
-                    (keyScreen, key, scancode, modifiers) -> {
-                        if (isTextInputFocused(keyScreen)) {
-                            return true;
-                        }
-                        InputUtil.Key bound = KeyBindingHelper.getBoundKeyOf(sideKey);
-                        if (bound.getCategory() == InputUtil.Type.KEYSYM
-                                && bound.getCode() == key) {
-                            return !trySwitchSide();
-                        }
-                        return true;
-                    });
-
+            // The swap control is drawn by this panel, so the click must be
+            // consumed before the screen (or an overlaid recipe viewer) acts on
+            // it. Only the visible button rectangle is intercepted.
             ScreenMouseEvents.allowMouseClick(screen).register(
                     (clickScreen, mouseX, mouseY, button) -> {
-                        if (isTextInputFocused(clickScreen)) {
+                        if (button != GLFW.GLFW_MOUSE_BUTTON_LEFT) {
                             return true;
                         }
-                        InputUtil.Key bound = KeyBindingHelper.getBoundKeyOf(sideKey);
-                        if (bound.getCategory() == InputUtil.Type.MOUSE
-                                && bound.getCode() == button) {
-                            return !trySwitchSide();
+                        SwapButton swap = SWAP_BUTTONS.get(clickScreen);
+                        if (swap == null || !swap.contains(mouseX, mouseY)) {
+                            return true;
                         }
-                        return true;
+                        switchSide();
+                        return false;
                     });
         });
     }
 
-    private static boolean trySwitchSide() {
-        long now = System.currentTimeMillis();
-        if (now - lastSideSwitch < SIDE_SWITCH_DEBOUNCE_MILLIS) {
-            return false;
-        }
-        lastSideSwitch = now;
-        switchSide();
-        return true;
-    }
-
-    private static boolean isTextInputFocused(Screen screen) {
-        return screen.getFocused() instanceof TextFieldWidget;
-    }
-
-    private static void render(MinecraftClient client, DrawContext context, Screen screen) {
+    private static void render(MinecraftClient client, DrawContext context, Screen screen,
+                               double mouseX, double mouseY) {
         if (!(screen instanceof HandledScreen<?> handled)) {
             return;
         }
@@ -157,7 +122,7 @@ public final class ReforgeOddsPanel {
             before.add(new TextLine(
                     Text.translatable("panel.adaptive-difficulty.place_item"),
                     0xFFB0B0B0, 0));
-            drawPanel(client, context, screen, before, rows, after);
+            drawPanel(client, context, screen, before, rows, after, mouseX, mouseY);
             return;
         }
 
@@ -165,7 +130,7 @@ public final class ReforgeOddsPanel {
             before.add(new TextLine(
                     Text.translatable("panel.adaptive-difficulty.unavailable"),
                     0xFFB0B0B0, 0));
-            drawPanel(client, context, screen, before, rows, after);
+            drawPanel(client, context, screen, before, rows, after, mouseX, mouseY);
             return;
         }
 
@@ -176,7 +141,7 @@ public final class ReforgeOddsPanel {
             before.add(new TextLine(
                     Text.translatable("panel.adaptive-difficulty.locked_hint"),
                     0xFFB0B0B0, 0));
-            drawPanel(client, context, screen, before, rows, after);
+            drawPanel(client, context, screen, before, rows, after, mouseX, mouseY);
             return;
         }
 
@@ -186,7 +151,7 @@ public final class ReforgeOddsPanel {
             before.add(new TextLine(
                     Text.translatable("panel.adaptive-difficulty.no_pool"),
                     0xFFB0B0B0, 0));
-            drawPanel(client, context, screen, before, rows, after);
+            drawPanel(client, context, screen, before, rows, after, mouseX, mouseY);
             return;
         }
 
@@ -232,7 +197,7 @@ public final class ReforgeOddsPanel {
             before.add(new TextLine(
                     Text.translatable("panel.adaptive-difficulty.no_pool"),
                     0xFFB0B0B0, 0));
-            drawPanel(client, context, screen, before, rows, after);
+            drawPanel(client, context, screen, before, rows, after, mouseX, mouseY);
             return;
         }
 
@@ -252,7 +217,7 @@ public final class ReforgeOddsPanel {
                 Text.translatable("panel.adaptive-difficulty.approximate_hint"),
                 0xFF808080, 0));
 
-        drawPanel(client, context, screen, before, rows, after);
+        drawPanel(client, context, screen, before, rows, after, mouseX, mouseY);
     }
 
     private static Text statusLine(TieredReforgeProfile profile, int count) {
@@ -267,7 +232,7 @@ public final class ReforgeOddsPanel {
 
     private static void drawPanel(MinecraftClient client, DrawContext context, Screen screen,
                                   List<TextLine> before, List<RarityRow> rows,
-                                  List<TextLine> after) {
+                                  List<TextLine> after, double mouseX, double mouseY) {
         int innerWidth = PANEL_WIDTH - PADDING * 2;
         int height = PADDING * 2;
         for (TextLine line : before) {
@@ -289,6 +254,13 @@ public final class ReforgeOddsPanel {
         context.fill(left, top, left + PANEL_WIDTH, top + height, 0xD0101010);
         context.drawBorder(left, top, PANEL_WIDTH, height, 0xFF505050);
 
+        SwapButton swap = new SwapButton(
+                left + PANEL_WIDTH - PADDING - SWAP_BUTTON_SIZE,
+                top + PADDING - 1,
+                SWAP_BUTTON_SIZE);
+        SWAP_BUTTONS.put(screen, swap);
+        drawSwapButton(client, context, swap, mouseX, mouseY);
+
         int x = left + PADDING;
         int y = top + PADDING;
         for (TextLine line : before) {
@@ -304,6 +276,28 @@ public final class ReforgeOddsPanel {
         for (TextLine line : after) {
             y = drawWrapped(client, context, line.text(), x, y, innerWidth, line.color());
             y += line.gapAfter();
+        }
+    }
+
+    private static void drawSwapButton(MinecraftClient client, DrawContext context,
+                                       SwapButton swap, double mouseX, double mouseY) {
+        boolean hovered = swap.contains(mouseX, mouseY);
+        context.fill(swap.x(), swap.y(), swap.x() + swap.size(), swap.y() + swap.size(),
+                hovered ? 0xFF404040 : 0xFF202020);
+        context.drawBorder(swap.x(), swap.y(), swap.size(), swap.size(),
+                hovered ? 0xFFFFFFFF : 0xFF808080);
+
+        String glyph = onRight ? "<" : ">";
+        int glyphWidth = client.textRenderer.getWidth(glyph);
+        context.drawTextWithShadow(client.textRenderer, glyph,
+                swap.x() + (swap.size() - glyphWidth) / 2,
+                swap.y() + 1,
+                0xFFFFFFFF);
+
+        if (hovered) {
+            context.drawTooltip(client.textRenderer,
+                    Text.translatable("panel.adaptive-difficulty.swap_side"),
+                    (int) mouseX, (int) mouseY);
         }
     }
 
@@ -379,5 +373,12 @@ public final class ReforgeOddsPanel {
     }
 
     private record RarityRow(int rank, double probability) {
+    }
+
+    private record SwapButton(int x, int y, int size) {
+        boolean contains(double mouseX, double mouseY) {
+            return mouseX >= x && mouseX < x + size
+                    && mouseY >= y && mouseY < y + size;
+        }
     }
 }

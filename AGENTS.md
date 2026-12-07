@@ -99,7 +99,7 @@ src/main/java/com/neuromuser/adaptivedifficulty/
 └── network/                       # CCA player difficulty data
 
 src/client/java/com/neuromuser/adaptivedifficulty/client/
-├── AdaptiveDifficultyClient.java  # Client hook and panel keybind registration
+├── AdaptiveDifficultyClient.java  # Client hook registration
 ├── ReforgeOddsPanel.java          # Side panel on the TierZ reforge screen
 └── TieredClientReflection.java    # Reflection-only TierZ client access
 
