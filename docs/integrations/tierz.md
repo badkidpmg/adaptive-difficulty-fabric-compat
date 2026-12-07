@@ -274,6 +274,10 @@ An item whose current rarity is Unique cannot be reforged:
 - `ScreenEvents.AFTER_INIT` can fire more than once for a screen instance. The
   panel keeps a weak set so it never registers duplicate render callbacks.
 - The panel is client-only. A dedicated server must never load it.
+- The panel starts on the **left** at effective GUI scale 4 or higher and on
+  the **right** at scales 1-3. The scale default applies until the player uses
+  the header button; the manual choice then wins for the rest of the client
+  session (it is not persisted across restarts).
 - The panel header has a small `<` / `>` button that switches the panel
   between the left and right sides. This is the generic collision escape hatch
   for recipe-viewer panels (EMI, JEI, REI, …); do not add a mod-specific offset

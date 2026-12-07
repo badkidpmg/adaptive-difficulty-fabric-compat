@@ -33,10 +33,12 @@ import java.util.WeakHashMap;
  * default TierZ weights with no luck or LevelZ bonuses, so the percentages are
  * labelled approximate. The actual server roll is still authoritative.</p>
  *
- * <p>The panel is always visible on the reforge screen. A small button in the
- * panel header moves it between the left and right sides, which is the generic
- * escape hatch for recipe-viewer panels (EMI, JEI, REI, ...) that occupy one
- * side of the screen.</p>
+ * <p>The panel is always visible on the reforge screen. It starts on the left
+ * when the effective GUI scale is 4 or higher and on the right at scales 1-3.
+ * A small button in the panel header moves it to the other side, which is the
+ * generic escape hatch for recipe-viewer panels (EMI, JEI, REI, ...) that
+ * occupy one side of the screen. The manual choice wins for the rest of the
+ * client session.</p>
  */
 public final class ReforgeOddsPanel {
 
@@ -51,18 +53,37 @@ public final class ReforgeOddsPanel {
     private static final int SECTION_GAP = 2;
     private static final int SWAP_BUTTON_SIZE = 10;
 
+    /** Effective GUI scale at which the panel starts on the left. */
+    private static final double DEFAULT_LEFT_MIN_SCALE = 4.0;
+
     private static final Set<Screen> REGISTERED =
             Collections.newSetFromMap(new WeakHashMap<>());
     private static final Map<Screen, SwapButton> SWAP_BUTTONS = new WeakHashMap<>();
 
     private static boolean onRight = true;
+    private static boolean userChoseSide = false;
 
     private ReforgeOddsPanel() {
     }
 
     /** Moves the panel to the other side of the anvil. */
     public static void switchSide() {
+        userChoseSide = true;
         onRight = !onRight;
+    }
+
+    /**
+     * Applies the scale-based default until the player clicks the header
+     * button. High GUI scales leave little room around the anvil and put
+     * recipe-viewer panels on the right, so scales 4 and above start the
+     * panel on the left. The manual choice then wins for the rest of the
+     * client session.
+     */
+    private static void applyDefaultSide(MinecraftClient client) {
+        if (userChoseSide) {
+            return;
+        }
+        onRight = client.getWindow().getScaleFactor() < DEFAULT_LEFT_MIN_SCALE;
     }
 
     public static void register() {
@@ -102,6 +123,7 @@ public final class ReforgeOddsPanel {
 
     private static void render(MinecraftClient client, DrawContext context, Screen screen,
                                double mouseX, double mouseY) {
+        applyDefaultSide(client);
         if (!(screen instanceof HandledScreen<?> handled)) {
             return;
         }
