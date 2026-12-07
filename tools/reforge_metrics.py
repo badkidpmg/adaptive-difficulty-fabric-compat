@@ -4,7 +4,8 @@
 The model mirrors the actual runtime pipeline:
 
 1. TierZ's reforge input is max(1, baseWeight + 1) per valid attribute.
-2. The first sort applies our pity bonuses and rarity floor.
+2. The first sort applies the early jump suppression, the downgrade
+   suppression, our pity bonuses and the rarity floor.
 3. TierZ divides every weight above max/2 by the configured reforge modifier
    (0.9 by default), with a floor of 1.
 4. The final sort gives Unique an exact share of the already-chosen total and
@@ -12,8 +13,9 @@ The model mirrors the actual runtime pipeline:
 5. A Unique result is terminal and locked.
 
 Diamond and low-tier items start with a small Unique chance and ramp to a
-guaranteed Unique on the 100th successful reforge. Netherite keeps its 7/7
-linear guarantee (the 8th success is Unique).
+guaranteed Unique on the 100th successful reforge. Netherite follows a
+power-1.27 ramp over 15 prior successes, so the 16th is guaranteed Unique and
+the overall pace is about 0.6x the old 8-success curve.
 
 Keep the constants below in sync with TieredReforgeProfile and
 TieredReforgeData. Run from the repository root:
@@ -31,6 +33,12 @@ WEIGHT_SCALE = 10
 REFORGE_MODIFIER = 0.9
 UNIQUE = 5
 RARE = 2
+EPIC = 3
+LEGENDARY = 4
+EARLY_JUMP_FACTOR_START = 0.25
+EARLY_JUMP_RAMP = 8
+DOWNGRADE_FACTOR_MIN = 0.05
+DOWNGRADE_RAMP = 40
 
 
 class Profile:
@@ -75,7 +83,7 @@ class Profile:
                 round(self.legendary * count * WEIGHT_SCALE))
 
 
-NETHERITE = Profile("Netherite", 0.0, 0.0, 0, 0.0, 1.0, 7, 7, 8, "netherite")
+NETHERITE = Profile("Netherite", 0.0, 0.0, 0, 0.0, 1.27, 15, 15, 16, "netherite")
 DIAMOND = Profile("Diamond", 0.50, 1.00, 99, 0.005, 5.0, 99, 99, 100, "one")
 LOW = Profile("Low", 0.25, 0.50, 99, 0.001, 6.0, 99, 99, 100, "one")
 
@@ -97,6 +105,72 @@ def starting_weights():
     return weights, ranks
 
 
+def early_jump_factor(count):
+    if count >= EARLY_JUMP_RAMP:
+        return 1.0
+    return EARLY_JUMP_FACTOR_START + (
+        1.0 - EARLY_JUMP_FACTOR_START) * count / EARLY_JUMP_RAMP
+
+
+def downgrade_factor(count):
+    if count >= DOWNGRADE_RAMP:
+        return DOWNGRADE_FACTOR_MIN
+    return max(DOWNGRADE_FACTOR_MIN,
+               1.0 - (1.0 - DOWNGRADE_FACTOR_MIN) * count / DOWNGRADE_RAMP)
+
+
+def add_weight_to_rank(weights, ranks, target_rank, amount):
+    if amount <= 0 or target_rank < 0:
+        return
+    indices = [i for i, weight in enumerate(weights)
+               if ranks[i] == target_rank and weight > 0]
+    if not indices:
+        return
+    each, remainder = divmod(amount, len(indices))
+    for position, index in enumerate(indices):
+        weights[index] += each + (1 if position < remainder else 0)
+
+
+def apply_early_jump_suppression(weights, ranks, count, current_rank):
+    factor = early_jump_factor(count)
+    if factor >= 1.0:
+        return
+    recipient = current_rank if current_rank >= 0 else RARE
+    moved = 0
+    for i in range(len(weights)):
+        rank = ranks[i]
+        if rank < EPIC or rank <= current_rank:
+            continue
+        weight = weights[i]
+        if weight <= 0:
+            continue
+        scaled = round_half_up(weight * factor)
+        if scaled < weight:
+            moved += weight - scaled
+            weights[i] = scaled
+    add_weight_to_rank(weights, ranks, recipient, moved)
+
+
+def apply_downgrade_suppression(weights, ranks, count, current_rank):
+    if current_rank < 0:
+        return
+    factor = downgrade_factor(count)
+    if factor >= 1.0:
+        return
+    moved = 0
+    for i in range(len(weights)):
+        if ranks[i] >= current_rank:
+            continue
+        weight = weights[i]
+        if weight <= 0:
+            continue
+        scaled = round_half_up(weight * factor)
+        if scaled < weight:
+            moved += weight - scaled
+            weights[i] = scaled
+    add_weight_to_rank(weights, ranks, current_rank, moved)
+
+
 def apply_first_sort(weights, ranks, profile, count, current_rank, floor):
     # Unique is zeroed below the curve. TierZ's +1 pass would otherwise give
     # every zero-weight Unique attribute a baseline weight of 1.
@@ -110,16 +184,20 @@ def apply_first_sort(weights, ranks, profile, count, current_rank, floor):
     if count > 0 or profile.unique(count) > 0.0:
         # Scale before the total is computed so the final absolute Unique
         # share has enough integer resolution. Fresh diamond/low items have a
-        # base Unique chance, so they need this even at count 0.
+        # base Unique chance, so they need this even at count 0. Netherite at
+        # count 0 has no Unique chance and stays unscaled; the jump
+        # suppression still applies.
         for i in range(len(weights)):
             weights[i] *= WEIGHT_SCALE
         if epic_bonus or legendary_bonus:
             for i in range(len(weights)):
-                if ranks[i] == 3:
+                if ranks[i] == EPIC:
                     weights[i] += epic_bonus
-                elif ranks[i] == 4:
+                elif ranks[i] == LEGENDARY:
                     weights[i] += legendary_bonus
 
+    apply_early_jump_suppression(weights, ranks, count, current_rank)
+    apply_downgrade_suppression(weights, ranks, count, current_rank)
     apply_floor(weights, ranks, floor)
 
 
@@ -341,13 +419,45 @@ def print_next_table(profile, current_rank, label, counts, netherite_ingot=None)
         print(f"| {count} | " + " | ".join(f"{100.0 * chance:.1f}%" for chance in odds) + " |")
 
 
-def print_state_table(profile, steps_list):
+def print_state_table(profile, steps_list, precision=1):
     print("\n| Reforges attempted | Common | Uncommon | Rare | Epic | Legendary | Unique (locked) |")
     print("|---:|---:|---:|---:|---:|---:|---:|")
     for steps in steps_list:
         by_rank = state_after(profile, steps)
         print(f"| {steps} | " + " | ".join(
-            f"{100.0 * by_rank.get(rank, 0.0):.1f}%" for rank in range(6)) + " |")
+            f"{100.0 * by_rank.get(rank, 0.0):.{precision}f}%"
+            for rank in range(6)) + " |")
+
+
+def print_early_table():
+    print("\n**Early Epic/Legendary chance (fresh item)**\n")
+    print("| Prior successes | Netherite Epic | Netherite Legendary "
+          "| Diamond Epic | Diamond Legendary | Low Epic | Low Legendary |")
+    print("|---:|---:|---:|---:|---:|---:|---:|")
+    for count in [0, 1, 2, 3, 4, 6, 8]:
+        netherite = next_distribution(NETHERITE, count, -1)
+        diamond = next_distribution(DIAMOND, count, -1)
+        low = next_distribution(LOW, count, -1)
+        print(f"| {count} "
+              f"| {100.0 * netherite[EPIC]:.1f}% | {100.0 * netherite[LEGENDARY]:.1f}% "
+              f"| {100.0 * diamond[EPIC]:.1f}% | {100.0 * diamond[LEGENDARY]:.1f}% "
+              f"| {100.0 * low[EPIC]:.1f}% | {100.0 * low[LEGENDARY]:.1f}% |")
+
+
+def print_downgrade_table(profile, label):
+    counts = [0, 5, 10, 20, 30, 40, 60, 80, 99]
+    targets = [(LEGENDARY, "Legendary -> Epic"),
+               (EPIC, "Epic -> Rare"),
+               (RARE, "Rare -> Uncommon")]
+    print(f"\n**{label} downgrade chance**\n")
+    print("| Current rarity | " + " | ".join(str(count) for count in counts) + " |")
+    print("|---|" + "---:|" * len(counts))
+    for rank, name in targets:
+        values = []
+        for count in counts:
+            odds = next_distribution(profile, count, rank)
+            values.append(f"{100.0 * odds[rank - 1]:.1f}%")
+        print(f"| {name} | " + " | ".join(values) + " |")
 
 
 def main():
@@ -358,22 +468,25 @@ def main():
     print("slot 0; diamond and low-tier rows use no netherite ingot unless")
     print("their heading says otherwise.\n")
 
-    print("## Netherite\n")
-    print("Prior successes are capped at 7; the next reforge is guaranteed")
-    print("Unique at 7 prior successes.\n")
+    print_early_table()
+
+    print("\n## Netherite\n")
+    print("Prior successes are capped at 15; the next reforge is guaranteed")
+    print("Unique at 15 prior successes (the 16th successful reforge). The")
+    print("power-1.27 ramp is about 0.6x the pace of the old 8-success curve.\n")
     print("| Prior successes | Next-reforge Unique chance |")
     print("|---:|---:|")
-    for count in range(8):
+    for count in range(16):
         print(f"| {count} | {100.0 * NETHERITE.unique(count):.1f}% |")
 
-    print_next_table(NETHERITE, -1, "Fresh item, current rarity none", range(8))
-    print_next_table(NETHERITE, 4, "Current Legendary item", range(8))
+    print_next_table(NETHERITE, -1, "Fresh item, current rarity none", range(16))
+    print_next_table(NETHERITE, 4, "Current Legendary item", range(16))
 
-    print_state_table(NETHERITE, [1, 2, 3, 4, 5, 6, 7, 8])
+    print_state_table(NETHERITE, list(range(1, 17)), precision=3)
     expectation, by_step = first_hit(NETHERITE, {UNIQUE})
     print(f"\nExpected first Unique: **{expectation:.2f}** reforges.")
-    print(f"P(Unique by 8): **{100.0 * by_step[8]:.3f}%**; "
-          f"P(no Unique in the first 7): **{100.0 * (1.0 - by_step[7]):.3f}%**.")
+    print(f"P(Unique by 16): **{100.0 * by_step[16]:.3f}%**; "
+          f"P(no Unique in the first 15): **{100.0 * (1.0 - by_step[15]):.3f}%**.")
 
     print("\n## Diamond\n")
     counts = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 99]
@@ -400,6 +513,10 @@ def main():
     print(f"Expected first Unique: **{unique_expectation:.1f}**; "
           f"P(Unique by 50): **{100.0 * unique_by_step[50]:.2f}%**; "
           f"P(Unique by 100): **{100.0 * unique_by_step[100]:.2f}%**.")
+
+    print("\n## Downgrade chance\n")
+    print_downgrade_table(DIAMOND, "Diamond")
+    print_downgrade_table(LOW, "Low tier")
 
 
 if __name__ == "__main__":

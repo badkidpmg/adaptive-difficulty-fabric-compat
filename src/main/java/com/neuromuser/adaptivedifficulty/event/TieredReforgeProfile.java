@@ -20,10 +20,13 @@ public enum TieredReforgeProfile {
 
     /**
      * Netherite gear has no relative rarity bonuses. A netherite ingot gives a
-     * Rare floor and never allows a downgrade; the 8th successful reforge is a
-     * guaranteed Unique. The counter stores prior successes, capped at 7.
+     * Rare floor and never allows a downgrade; the 16th successful reforge is a
+     * guaranteed Unique. The Unique chance follows a power-1.27 ramp that is
+     * roughly 0.6x as fast as the old linear 8-success curve, while the hard
+     * guarantee still lands on the 16th success. The counter stores prior
+     * successes, capped at 15.
      */
-    NETHERITE(0.0, 0.0, 0, 0.0, 1.0, 7, 7, 8),
+    NETHERITE(0.0, 0.0, 0, 0.0, 1.27, 15, 15, 16),
 
     /**
      * Diamond gear is the main target of the pity system. Unique starts at a
@@ -40,6 +43,15 @@ public enum TieredReforgeProfile {
 
     /** TierZ weights are integers; scale them for sub-point pity granularity. */
     public static final int WEIGHT_SCALE = 10;
+
+    /** Epic/Legendary base-weight multiplier at zero prior successes. */
+    public static final double EARLY_JUMP_FACTOR_START = 0.25;
+    /** Prior successes over which the early jump suppression returns to normal. */
+    public static final int EARLY_JUMP_RAMP = 8;
+    /** Downgrade weight multiplier at and after {@link #DOWNGRADE_RAMP}. */
+    public static final double DOWNGRADE_FACTOR_MIN = 0.05;
+    /** Prior successes over which the downgrade suppression reaches its floor. */
+    public static final int DOWNGRADE_RAMP = 40;
 
     private final double epicPerReroll;
     private final double legendaryPerReroll;
@@ -114,11 +126,13 @@ public enum TieredReforgeProfile {
     /**
      * Exact Unique share for the next reforge.
      *
-     * <p>Netherite uses the linear 8-reforge guarantee ({@code 0/7 ... 7/7}).
-     * Diamond and low tiers start at a small base chance and follow a
-     * polynomial ramp to a guaranteed Unique on the 100th successful reforge.
-     * The base chance means a fresh item can roll Unique; it is deliberately
-     * small so the early game is not flooded with Unique gear.</p>
+     * <p>Netherite follows a power-1.27 ramp over 15 prior successes so the
+     * 16th success is guaranteed Unique; its effective pace is about 0.6x the
+     * old 8-success curve. Diamond and low tiers start at a small base chance
+     * and follow a polynomial ramp to a guaranteed Unique on the 100th
+     * successful reforge. The base chance means a fresh item can roll Unique;
+     * it is deliberately small so the early game is not flooded with Unique
+     * gear.</p>
      */
     public double getUniqueFraction(int reforgeCount) {
         int effectiveCount = Math.max(0, Math.min(pityCap, reforgeCount));
@@ -159,6 +173,43 @@ public enum TieredReforgeProfile {
             floor = Math.max(floor, TieredRarity.RARE.getRank());
         }
         return floor;
+    }
+
+    /**
+     * Multiplier for Epic/Legendary weights that are above the item's current
+     * rarity. Fresh items therefore cannot jump to Epic or Legendary as
+     * easily: the factor starts at {@link #EARLY_JUMP_FACTOR_START} and is
+     * fully restored after {@link #EARLY_JUMP_RAMP} prior successes.
+     *
+     * @param reforgeCount prior successful reforges
+     */
+    public double getEarlyJumpFactor(int reforgeCount) {
+        int effectiveCount = Math.max(0, reforgeCount);
+        if (effectiveCount >= EARLY_JUMP_RAMP) {
+            return 1.0;
+        }
+        double progress = (double) effectiveCount / EARLY_JUMP_RAMP;
+        return EARLY_JUMP_FACTOR_START
+                + (1.0 - EARLY_JUMP_FACTOR_START) * progress;
+    }
+
+    /**
+     * Multiplier for weights below the item's current rarity. The one-level
+     * floor stays in place, but the chance to actually lose a level shrinks
+     * quickly as the pity counter grows: it falls linearly from {@code 1.0} to
+     * {@link #DOWNGRADE_FACTOR_MIN} over {@link #DOWNGRADE_RAMP} prior
+     * successes.
+     *
+     * @param reforgeCount prior successful reforges
+     */
+    public double getDowngradeFactor(int reforgeCount) {
+        int effectiveCount = Math.max(0, reforgeCount);
+        if (effectiveCount >= DOWNGRADE_RAMP) {
+            return DOWNGRADE_FACTOR_MIN;
+        }
+        double progress = (double) effectiveCount / DOWNGRADE_RAMP;
+        return Math.max(DOWNGRADE_FACTOR_MIN,
+                1.0 - (1.0 - DOWNGRADE_FACTOR_MIN) * progress);
     }
 
     /** Effective counter cap for this profile. */

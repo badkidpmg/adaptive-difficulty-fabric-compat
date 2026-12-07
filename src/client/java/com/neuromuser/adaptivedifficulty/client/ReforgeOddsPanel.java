@@ -222,7 +222,7 @@ public final class ReforgeOddsPanel {
 
     private static Text statusLine(TieredReforgeProfile profile, int count) {
         // include the guaranteed success itself: count 0 on netherite needs
-        // 8 more successes, count 7 needs the next one.
+        // 16 more successes, count 15 needs the next one.
         int remaining = profile.getUniqueGuarantee() - count + 1;
         if (remaining <= 1) {
             return Text.translatable("panel.adaptive-difficulty.guaranteed_next");

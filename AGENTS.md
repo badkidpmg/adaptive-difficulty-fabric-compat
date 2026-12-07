@@ -279,8 +279,17 @@ startup with and without the mod, the mob-gear balance, suppression when
   weight must be removed for non-Unique items; the absolute final pass then
   sets the profile's exact share, including the diamond/low base chance.
 - **Use the profile cap, not the storage cap, for curves.**
-  `TieredReforgeData.MAX_PITY_COUNT` is 100; netherite's effective cap is 7
-  and diamond/low stop at 99 (the 100th success is guaranteed Unique).
+  `TieredReforgeData.MAX_PITY_COUNT` is 100; netherite's effective cap is 15
+  and diamond/low stop at 99 (the 16th/100th success is guaranteed Unique).
+- **Suppression runs before the floor and redistributes.** Epic/Legendary
+  weights above the current rarity use `0.25 + 0.75 × prior / 8`; weights below
+  the current rarity use `max(0.05, 1 - 0.95 × prior / 40)`. Move the removed
+  weight to the current rarity (Rare for a fresh item); deleting it would raise
+  the relative downgrade chance. Keep `TieredReforgeMath` and
+  `tools/reforge_metrics.py` in the same order.
+- **Fresh netherite is unscaled.** It has no Unique chance at counter 0, so the
+  `WEIGHT_SCALE` branch is skipped, but early jump suppression still runs.
+  Do not gate suppression behind the Unique-chance branch.
 - **Old counts must remain guarantee-ready.** Clamp at read time; do not
   "normalize" stored legacy values only on load, because items in inventories
   may not be revisited.

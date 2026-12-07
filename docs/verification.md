@@ -43,9 +43,9 @@ The suite covers:
 - Jar structure: bundled Cardinal Components, mixin config/plugin,
   `tiered >=1.3.9` metadata, client entrypoint, reforge classes, panel/lang
   keys and absence of the removed reforge mixin.
-- Reforge curve drift: the generator anchors, the netherite `N/7` guarantee,
-  both 100-reforge curves, headline Unique metrics and matching `BALANCE.md`
-  anchors.
+- Reforge curve drift: the generator anchors, the netherite `N/16` guarantee,
+  the early jump and downgrade suppression constants/tables, both 100-reforge
+  curves, headline Unique metrics and matching `BALANCE.md` anchors.
 - Soft-dependency constant pools: no `draylar/tiered` references in the
   reflection-only TierZ handler/plugin, shared reforge math/profile/context or
   client classes; no `name/modid` references in the Gemstones handlers.
@@ -76,18 +76,26 @@ The suite covers:
 - The netherite floor is **Rare** plus strict no-downgrade; diamond/low allow
   at most one level down. A netherite ingot is a valid catalyst only for
   netherite gear.
-- The netherite counter caps at 7; `N/7` produces the
-  `0/14.3/28.6/42.9/57.1/71.4/85.7/100%` guarantee and the 8th success is
-  guaranteed Unique.
+- The netherite counter caps at 15; `(N/15)^1.27` produces the
+  `0/3.2/7.7/13.0/18.7/24.8/31.2/38.0/45.0/52.3/59.8/67.4/75.3/83.4/91.6/100%`
+  curve and the 16th success is guaranteed Unique. Expected first Unique:
+  **6.47** reforges (about 0.62× the old pace).
+- Epic/Legendary weights above the current rarity use `0.25 + 0.75 × prior / 8`
+  and the removed weight moves to the current rarity. A fresh netherite item
+  is `88.5% Rare / 7.7% Epic / 3.8% Legendary`, not `53.8 / 30.8 / 15.4`.
+- Weights below the current rarity use `max(0.05, 1 - 0.95 × prior / 40)` before
+  the floor. A Legendary diamond item drops to Epic 22.0% of the time at 10
+  prior successes and 1.0% at 40, while the one-level floor still applies.
 - Diamond and low-tier counters cap at 99; Unique starts at **0.5% / 0.1%**
   on a fresh item and reaches **100%** on the 100th success.
-- Old netherite counters (`>=7`) are guarantee-ready; old diamond/low counters
+- Old netherite counters (`>=15`) are guarantee-ready; a stored 7 is now an
+  ordinary `7/16` count with a 38.0% Unique chance. Old diamond/low counters
   (`>=99`) are also guarantee-ready. Stored custom data caps at 100.
 - A Unique result resets the counter to 0 and locks the item. The reforge
   button is darkened/disabled and the server-side `reforge` is cancelled.
 - The counter is stored under `adaptive_difficulty_reforge_count`, increments
   only on catalyst-consuming reforges, and resets only on Unique.
-- The odds panel shows `N/8` for netherite and `N/100` for diamond/low, plus
+- The odds panel shows `N/16` for netherite and `N/100` for diamond/low, plus
   the Unique lock line. Reforge count and lock state appear only in the panel,
   never in item tooltips.
 - The odds panel shows the guarantee countdown for every profile, wraps long

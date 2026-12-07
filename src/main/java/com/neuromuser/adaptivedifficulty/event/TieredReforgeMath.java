@@ -47,10 +47,11 @@ public final class TieredReforgeMath {
         int effectiveCount = Math.max(0, Math.min(profile.getPityCap(), reforgeCount));
         // Scale before the total is computed. This gives the final-sort
         // absolute Unique share enough integer resolution to track the
-        // intended N/7 or percentage curve instead of snapping to a few coarse
-        // fractions on small weight totals. Fresh diamond/low items already
-        // have a small base Unique chance, so they need the scaled total even
-        // at count 0.
+        // intended N/15 or percentage curve instead of snapping to a few
+        // coarse fractions on small weight totals. Fresh diamond/low items
+        // already have a small base Unique chance, so they need the scaled
+        // total even at count 0. Netherite at count 0 has no Unique chance and
+        // is left unscaled; the jump suppression still applies to it.
         if (effectiveCount > 0 || profile.getUniqueFraction(effectiveCount) > 0.0) {
             for (int i = 0; i < weights.size(); i++) {
                 weights.set(i, weights.get(i) * TieredReforgeProfile.WEIGHT_SCALE);
@@ -65,7 +66,110 @@ public final class TieredReforgeMath {
             }
         }
 
+        applyEarlyJumpSuppression(weights, ranks, size, profile, effectiveCount, currentRank);
+        applyDowngradeSuppression(weights, ranks, size, profile, effectiveCount, currentRank);
         applyRarityFloor(weights, ranks, minRarity);
+    }
+
+    /**
+     * Reduces Epic/Legendary weights that are above the item's current rarity
+     * and moves the removed weight to the rarity the item already has (Rare
+     * for a fresh item). Moving instead of deleting keeps the stay chance high
+     * and stops the downgrade chance from rising as a side effect.
+     */
+    private static void applyEarlyJumpSuppression(List<Integer> weights, int[] ranks, int size,
+                                                  TieredReforgeProfile profile, int reforgeCount,
+                                                  int currentRank) {
+        double factor = profile.getEarlyJumpFactor(reforgeCount);
+        if (factor >= 1.0 || size <= 0) {
+            return;
+        }
+
+        int recipient = currentRank >= 0 ? currentRank : TieredRarity.RARE.getRank();
+        long moved = 0;
+        for (int i = 0; i < size; i++) {
+            int rank = ranks[i];
+            if (rank < TieredRarity.EPIC.getRank() || rank <= currentRank) {
+                continue;
+            }
+            int weight = weights.get(i);
+            if (weight <= 0) {
+                continue;
+            }
+            int scaled = (int) Math.round(weight * factor);
+            if (scaled < weight) {
+                moved += weight - scaled;
+                weights.set(i, scaled);
+            }
+        }
+        addWeightToRank(weights, ranks, size, recipient, moved);
+    }
+
+    /**
+     * Shrinks weights below the item's current rarity as the pity counter
+     * grows, so late reforges rarely lose a level even though the one-level
+     * floor still allows it. The removed weight is moved to the current
+     * rarity.
+     */
+    private static void applyDowngradeSuppression(List<Integer> weights, int[] ranks, int size,
+                                                  TieredReforgeProfile profile, int reforgeCount,
+                                                  int currentRank) {
+        if (currentRank < 0 || size <= 0) {
+            return;
+        }
+
+        double factor = profile.getDowngradeFactor(reforgeCount);
+        if (factor >= 1.0) {
+            return;
+        }
+
+        long moved = 0;
+        for (int i = 0; i < size; i++) {
+            if (ranks[i] >= currentRank) {
+                continue;
+            }
+            int weight = weights.get(i);
+            if (weight <= 0) {
+                continue;
+            }
+            int scaled = (int) Math.round(weight * factor);
+            if (scaled < weight) {
+                moved += weight - scaled;
+                weights.set(i, scaled);
+            }
+        }
+        addWeightToRank(weights, ranks, size, currentRank, moved);
+    }
+
+    /** Splits {@code amount} evenly across every positive attribute of a rank. */
+    private static void addWeightToRank(List<Integer> weights, int[] ranks, int size,
+                                        int targetRank, long amount) {
+        if (amount <= 0 || targetRank < 0) {
+            return;
+        }
+
+        int count = 0;
+        for (int i = 0; i < size; i++) {
+            if (ranks[i] == targetRank && weights.get(i) > 0) {
+                count++;
+            }
+        }
+        if (count <= 0) {
+            return;
+        }
+
+        long each = amount / count;
+        long remainder = amount % count;
+        int seen = 0;
+        for (int i = 0; i < size && seen < count; i++) {
+            if (ranks[i] != targetRank || weights.get(i) <= 0) {
+                continue;
+            }
+            long added = each + (seen < remainder ? 1 : 0);
+            long updated = weights.get(i) + added;
+            weights.set(i, (int) Math.min(Integer.MAX_VALUE, updated));
+            seen++;
+        }
     }
 
     /**

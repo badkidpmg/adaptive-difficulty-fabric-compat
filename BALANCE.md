@@ -76,7 +76,7 @@ Sources: `event/TieredReforgeProfile.java`, `event/TieredReforgeMath.java`,
 
 | Profile | Items | Floor | Catalyst | Unique behaviour | Counter cap | Display |
 |---|---|---|---|---|---|---|
-| Netherite | item id starts with `netherite_` | `max(Rare, current rarity)` with a netherite ingot; none without one | Netherite ingot | `N/7` per prior success; 8th success guaranteed | 7 prior successes | `N/8` |
+| Netherite | item id starts with `netherite_` | `max(Rare, current rarity)` with a netherite ingot; none without one | Netherite ingot | `(N/15)^1.27` per prior success; 16th success guaranteed; about 0.62× the old 8-success pace | 15 prior successes | `N/16` |
 | Diamond | item id starts with `diamond_` | `max(Common, current - 1)` | Diamond (or datapack base item) | Starts at **0.5%**; power-5 ramp to **100% on the 100th success** | 99 prior successes | `N/100` |
 | Low | everything else | `max(Common, current - 1)` | Repair material (or datapack base item) | Starts at **0.1%**; power-6 ramp to **100% on the 100th success** | 99 prior successes | `N/100` |
 
@@ -87,7 +87,7 @@ Sources: `event/TieredReforgeProfile.java`, `event/TieredReforgeMath.java`,
   or become Unique. In standard play the reforge button is disabled without
   the ingot because TierZ requires the repair material; the no-floor branch is
   only reachable through a custom datapack `reforge_item` base item, but the
-  8-success guarantee still runs independently.
+  16-success guarantee still runs independently.
 - **Catalyst acceptance:** TierZ accepts only the item's repair material (or a
   datapack `reforge_item` base item) in slot 0. A netherite ingot is a valid
   catalyst only for netherite gear; placing one on diamond or low-tier gear
@@ -108,11 +108,25 @@ Sources: `event/TieredReforgeProfile.java`, `event/TieredReforgeMath.java`,
   small pool cannot represent the base share exactly, the final-sort
   allocator keeps at least one Unique weight (an already-Legendary low-tier
   item therefore shows about **0.2%** rather than 0.0%).
+- **Early jump suppression:** Epic and Legendary weights above the item's
+  current rarity are multiplied by **0.25** on a fresh item, rising linearly
+  to **1.0** at 8 prior successes. Removed weight moves to the item's current
+  rarity (Rare for a fresh item), so the early reforge stays near its current
+  rarity instead of also becoming easier to downgrade. See §3.2 for the
+  resulting fresh-item rows.
+- **Downgrade suppression:** weights below the current rarity are multiplied
+  by `max(0.05, 1 - 0.95 × prior / 40)` before the floor is applied, and the
+  removed weight moves to the current rarity. The one-level floor still
+  permits a drop, but a Legendary diamond item falls to Epic only **22.0%** of
+  the time at 10 prior successes, **5.7%** at 30 and **1.0%** at 40. See §3.2
+  for the diamond and low-tier tables.
 - **Old counters:** values above the profile cap are clamped at read time. A
-  legacy netherite count of 30 is therefore treated as 7 prior successes and
+  legacy netherite count of 30 is therefore treated as 15 prior successes and
   the next reforge is guaranteed Unique; a legacy diamond/low count of 100 is
-  treated as 99 prior successes and is also guarantee-ready. The stored
-  custom-data value still caps at 100.
+  treated as 99 prior successes and is also guarantee-ready. A stored
+  netherite count of 7 is now an ordinary **7/16** count with a **38.0%**
+  Unique chance, because the guarantee itself moved to the 16th success. The
+  stored custom-data value still caps at 100.
 - **Counter storage:** `minecraft:custom_data` key
   `adaptive_difficulty_reforge_count`. It survives closing the anvil, chunk
   unloads and item transfers. Only a successful reforge (catalyst consumed)
@@ -120,78 +134,153 @@ Sources: `event/TieredReforgeProfile.java`, `event/TieredReforgeMath.java`,
 - **Difficulty-independent:** switching difficulty never changes an item's
   counter, floor or curve.
 
-### 3.2 Netherite
+### 3.2 Early jump and downgrade suppression
 
-The counter stores prior successful reforges, capped at 7. The next reforge's
-Unique chance is `N/7`.
+**Early Epic/Legendary chance (fresh item)**
+
+| Prior successes | Netherite Epic | Netherite Legendary | Diamond Epic | Diamond Legendary | Low Epic | Low Legendary |
+|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 7.7% | 3.8% | 2.2% | 1.0% | 2.2% | 1.0% |
+| 1 | 11.3% | 5.3% | 3.0% | 1.6% | 3.0% | 1.4% |
+| 2 | 13.5% | 6.4% | 4.0% | 2.4% | 3.9% | 2.0% |
+| 3 | 15.7% | 6.7% | 5.0% | 3.3% | 4.7% | 2.6% |
+| 4 | 17.1% | 7.4% | 6.1% | 4.4% | 5.7% | 3.4% |
+| 6 | 18.5% | 8.5% | 8.4% | 7.0% | 7.6% | 5.1% |
+| 8 | 17.0% | 8.3% | 10.8% | 10.0% | 9.7% | 7.1% |
+
+The factor applies only to ranks above the item's current rarity. At 8 prior
+successes it is 1.0 and the existing pity curves continue unchanged. Because
+the removed weight is moved to the item's current rarity, the fresh netherite
+Rare share rises from 53.8% to 88.5% while its early Epic/Legendary odds fall
+from 30.8%/15.4% to 7.7%/3.8%.
+
+**Diamond downgrade chance**
+
+| Current rarity | 0 | 5 | 10 | 20 | 30 | 40 | 60 | 80 | 99 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Legendary -> Epic | 66.5% | 33.1% | 22.0% | 11.8% | 5.7% | 1.0% | 1.0% | 0.8% | 0.0% |
+| Epic -> Rare | 54.9% | 29.3% | 19.9% | 9.0% | 3.6% | 0.5% | 0.4% | 0.2% | 0.0% |
+| Rare -> Uncommon | 54.8% | 39.4% | 28.7% | 16.6% | 7.4% | 1.1% | 0.9% | 0.6% | 0.0% |
+
+**Low tier downgrade chance**
+
+| Current rarity | 0 | 5 | 10 | 20 | 30 | 40 | 60 | 80 | 99 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Legendary -> Epic | 66.7% | 33.3% | 21.4% | 10.6% | 4.8% | 0.8% | 0.8% | 0.7% | 0.0% |
+| Epic -> Rare | 54.9% | 32.2% | 22.8% | 10.6% | 4.4% | 0.6% | 0.6% | 0.4% | 0.0% |
+| Rare -> Uncommon | 55.0% | 41.6% | 31.6% | 19.2% | 8.9% | 1.3% | 1.1% | 0.8% | 0.0% |
+
+Each cell is the chance to lose exactly one rarity level. The floor still
+applies, so a downgrade never skips two rarities. Netherite with a netherite
+ingot never downgrades at all; diamond and low tier share the same decay but
+differ slightly because their base weights and pity bonuses differ.
+
+### 3.3 Netherite
+
+The counter stores prior successful reforges, capped at 15. The next reforge's
+Unique chance is `(N/15)^1.27`, and the 16th success is guaranteed Unique.
 
 | Prior successes | Next-reforge Unique chance |
 |---:|---:|
 | 0 | 0.0% |
-| 1 | 14.3% |
-| 2 | 28.6% |
-| 3 | 42.9% |
-| 4 | 57.1% |
-| 5 | 71.4% |
-| 6 | 85.7% |
-| 7 | 100.0% |
+| 1 | 3.2% |
+| 2 | 7.7% |
+| 3 | 13.0% |
+| 4 | 18.7% |
+| 5 | 24.8% |
+| 6 | 31.2% |
+| 7 | 38.0% |
+| 8 | 45.0% |
+| 9 | 52.3% |
+| 10 | 59.8% |
+| 11 | 67.4% |
+| 12 | 75.3% |
+| 13 | 83.4% |
+| 14 | 91.6% |
+| 15 | 100.0% |
 
 **Fresh item, current rarity none, netherite ingot in slot 0**
 
 | Reforges already on item | Common | Uncommon | Rare | Epic | Legendary | Unique |
 |---:|---:|---:|---:|---:|---:|---:|
-| 0 | 0.0% | 0.0% | 53.8% | 30.8% | 15.4% | 0.0% |
-| 1 | 0.0% | 0.0% | 46.9% | 26.0% | 12.8% | 14.2% |
-| 2 | 0.0% | 0.0% | 38.6% | 21.9% | 10.9% | 28.6% |
-| 3 | 0.0% | 0.0% | 31.1% | 17.4% | 8.7% | 42.8% |
-| 4 | 0.0% | 0.0% | 23.2% | 13.2% | 6.4% | 57.2% |
-| 5 | 0.0% | 0.0% | 15.8% | 8.7% | 4.2% | 71.4% |
-| 6 | 0.0% | 0.0% | 7.5% | 4.5% | 2.3% | 85.8% |
-| 7 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
+| 0 | 0.0% | 0.0% | 88.5% | 7.7% | 3.8% | 0.0% |
+| 1 | 0.0% | 0.0% | 80.2% | 11.3% | 5.3% | 3.2% |
+| 2 | 0.0% | 0.0% | 72.4% | 13.5% | 6.4% | 7.7% |
+| 3 | 0.0% | 0.0% | 64.6% | 15.7% | 6.7% | 12.9% |
+| 4 | 0.0% | 0.0% | 56.8% | 17.1% | 7.4% | 18.7% |
+| 5 | 0.0% | 0.0% | 48.9% | 18.1% | 8.1% | 24.8% |
+| 6 | 0.0% | 0.0% | 41.8% | 18.5% | 8.5% | 31.3% |
+| 7 | 0.0% | 0.0% | 35.2% | 18.8% | 8.1% | 38.0% |
+| 8 | 0.0% | 0.0% | 29.7% | 17.0% | 8.3% | 45.0% |
+| 9 | 0.0% | 0.0% | 25.8% | 14.7% | 7.2% | 52.3% |
+| 10 | 0.0% | 0.0% | 21.8% | 12.5% | 6.0% | 59.7% |
+| 11 | 0.0% | 0.0% | 17.8% | 9.8% | 4.9% | 67.5% |
+| 12 | 0.0% | 0.0% | 13.4% | 7.5% | 3.8% | 75.3% |
+| 13 | 0.0% | 0.0% | 9.1% | 4.9% | 2.6% | 83.4% |
+| 14 | 0.0% | 0.0% | 4.6% | 2.6% | 1.1% | 91.6% |
+| 15 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
 
 **Current Legendary item, netherite ingot in slot 0**
 
 | Reforges already on item | Common | Uncommon | Rare | Epic | Legendary | Unique |
 |---:|---:|---:|---:|---:|---:|---:|
 | 0 | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% | 0.0% |
-| 1 | 0.0% | 0.0% | 0.0% | 0.0% | 85.4% | 14.6% |
-| 2 | 0.0% | 0.0% | 0.0% | 0.0% | 71.5% | 28.5% |
-| 3 | 0.0% | 0.0% | 0.0% | 0.0% | 56.9% | 43.1% |
-| 4 | 0.0% | 0.0% | 0.0% | 0.0% | 43.1% | 56.9% |
-| 5 | 0.0% | 0.0% | 0.0% | 0.0% | 28.5% | 71.5% |
-| 6 | 0.0% | 0.0% | 0.0% | 0.0% | 14.6% | 85.4% |
-| 7 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
+| 1 | 0.0% | 0.0% | 0.0% | 0.0% | 96.7% | 3.3% |
+| 2 | 0.0% | 0.0% | 0.0% | 0.0% | 92.2% | 7.8% |
+| 3 | 0.0% | 0.0% | 0.0% | 0.0% | 87.1% | 12.9% |
+| 4 | 0.0% | 0.0% | 0.0% | 0.0% | 81.3% | 18.7% |
+| 5 | 0.0% | 0.0% | 0.0% | 0.0% | 75.2% | 24.8% |
+| 6 | 0.0% | 0.0% | 0.0% | 0.0% | 68.8% | 31.2% |
+| 7 | 0.0% | 0.0% | 0.0% | 0.0% | 62.0% | 38.0% |
+| 8 | 0.0% | 0.0% | 0.0% | 0.0% | 55.0% | 45.0% |
+| 9 | 0.0% | 0.0% | 0.0% | 0.0% | 47.7% | 52.3% |
+| 10 | 0.0% | 0.0% | 0.0% | 0.0% | 40.2% | 59.8% |
+| 11 | 0.0% | 0.0% | 0.0% | 0.0% | 32.5% | 67.5% |
+| 12 | 0.0% | 0.0% | 0.0% | 0.0% | 24.7% | 75.3% |
+| 13 | 0.0% | 0.0% | 0.0% | 0.0% | 16.6% | 83.4% |
+| 14 | 0.0% | 0.0% | 0.0% | 0.0% | 8.4% | 91.6% |
+| 15 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
 
 **Cumulative result after N successful reforges (fresh item, netherite ingot)**
 
 | Reforges attempted | Common | Uncommon | Rare | Epic | Legendary | Unique (locked) |
 |---:|---:|---:|---:|---:|---:|---:|
-| 1 | 0.0% | 0.0% | 53.8% | 30.8% | 15.4% | 0.0% |
-| 2 | 0.0% | 0.0% | 25.2% | 31.8% | 28.7% | 14.3% |
-| 3 | 0.0% | 0.0% | 9.7% | 20.6% | 30.9% | 38.7% |
-| 4 | 0.0% | 0.0% | 3.0% | 9.6% | 22.4% | 65.0% |
-| 5 | 0.0% | 0.0% | 0.7% | 3.1% | 11.2% | 85.0% |
-| 6 | 0.0% | 0.0% | 0.1% | 0.7% | 3.5% | 95.7% |
-| 7 | 0.0% | 0.0% | 0.0% | 0.1% | 0.5% | 99.4% |
-| 8 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
+| 1 | 0.000% | 0.000% | 88.462% | 7.692% | 3.846% | 0.000% |
+| 2 | 0.000% | 0.000% | 71.953% | 16.020% | 8.848% | 3.179% |
+| 3 | 0.000% | 0.000% | 53.787% | 21.652% | 13.873% | 10.688% |
+| 4 | 0.000% | 0.000% | 36.843% | 23.733% | 17.206% | 22.218% |
+| 5 | 0.000% | 0.000% | 22.865% | 21.949% | 18.447% | 36.739% |
+| 6 | 0.000% | 0.000% | 12.736% | 17.488% | 17.346% | 52.430% |
+| 7 | 0.000% | 0.000% | 6.335% | 12.089% | 14.286% | 67.289% |
+| 8 | 0.000% | 0.000% | 2.782% | 7.330% | 10.172% | 79.716% |
+| 9 | 0.000% | 0.000% | 1.061% | 3.809% | 6.282% | 88.848% |
+| 10 | 0.000% | 0.000% | 0.357% | 1.694% | 3.270% | 94.678% |
+| 11 | 0.000% | 0.000% | 0.103% | 0.630% | 1.408% | 97.859% |
+| 12 | 0.000% | 0.000% | 0.025% | 0.189% | 0.483% | 99.303% |
+| 13 | 0.000% | 0.000% | 0.004% | 0.043% | 0.125% | 99.828% |
+| 14 | 0.000% | 0.000% | 0.001% | 0.007% | 0.022% | 99.971% |
+| 15 | 0.000% | 0.000% | 0.000% | 0.001% | 0.002% | 99.998% |
+| 16 | 0.000% | 0.000% | 0.000% | 0.000% | 0.000% | 100.000% |
 
-- Expected first Unique: **4.02** reforges.
-- Probability of no Unique in the first 7 successes: **0.621%** in the
-  integer-weight model. The ideal `N/7` curve gives `720 / 7^6 = 0.612%`.
-- The 8th successful reforge is **100% Unique**.
+- Expected first Unique: **6.47** reforges, about **0.62×** the pace of the
+  old 8-success curve (which expected 4.02 in the same integer model).
+- Probability of no Unique in the first 15 successes: **0.002%** in the
+  integer-weight model.
+- The 16th successful reforge is **100% Unique**.
 
-### 3.3 Diamond
+### 3.4 Diamond
 
 Curve: Epic `+0.50`, Legendary `+1.00` weight per prior success (scaled ×10
 in integer weights). Unique starts at **0.5%** on a fresh item and follows a
 power-5 ramp to **100% on the 100th successful reforge** (99 prior
-successes). The one-level floor applies.
+successes). The one-level floor applies, with the downgrade suppression from
+§3.2.
 
 **Fresh item, current rarity none**
 
 | Reforges already on item | Common | Uncommon | Rare | Epic | Legendary | Unique |
 |---:|---:|---:|---:|---:|---:|---:|
-| 0 | 42.6% | 30.0% | 14.8% | 8.4% | 3.7% | 0.5% |
+| 0 | 43.6% | 30.8% | 22.0% | 2.2% | 1.0% | 0.5% |
 | 10 | 37.4% | 26.3% | 13.0% | 11.4% | 11.4% | 0.5% |
 | 20 | 33.3% | 23.5% | 11.6% | 13.8% | 17.4% | 0.5% |
 | 30 | 30.5% | 21.6% | 10.7% | 16.0% | 20.4% | 0.8% |
@@ -208,45 +297,45 @@ successes). The one-level floor applies.
 | Reforges already on item | Common | Uncommon | Rare | Epic | Legendary | Unique |
 |---:|---:|---:|---:|---:|---:|---:|
 | 0 | 0.0% | 0.0% | 0.0% | 66.5% | 33.1% | 0.4% |
-| 10 | 0.0% | 0.0% | 0.0% | 49.9% | 49.6% | 0.5% |
-| 20 | 0.0% | 0.0% | 0.0% | 43.9% | 55.6% | 0.5% |
-| 30 | 0.0% | 0.0% | 0.0% | 41.0% | 58.2% | 0.8% |
-| 40 | 0.0% | 0.0% | 0.0% | 39.1% | 59.3% | 1.6% |
-| 50 | 0.0% | 0.0% | 0.0% | 37.2% | 59.0% | 3.8% |
-| 60 | 0.0% | 0.0% | 0.0% | 34.6% | 56.7% | 8.6% |
-| 70 | 0.0% | 0.0% | 0.0% | 30.5% | 51.4% | 18.1% |
-| 80 | 0.0% | 0.0% | 0.0% | 24.1% | 41.2% | 34.8% |
-| 90 | 0.0% | 0.0% | 0.0% | 13.7% | 24.0% | 62.3% |
+| 10 | 0.0% | 0.0% | 0.0% | 22.0% | 77.5% | 0.5% |
+| 20 | 0.0% | 0.0% | 0.0% | 11.8% | 87.6% | 0.5% |
+| 30 | 0.0% | 0.0% | 0.0% | 5.7% | 93.5% | 0.8% |
+| 40 | 0.0% | 0.0% | 0.0% | 1.0% | 97.4% | 1.6% |
+| 50 | 0.0% | 0.0% | 0.0% | 1.0% | 95.3% | 3.8% |
+| 60 | 0.0% | 0.0% | 0.0% | 1.0% | 90.4% | 8.6% |
+| 70 | 0.0% | 0.0% | 0.0% | 0.9% | 81.0% | 18.1% |
+| 80 | 0.0% | 0.0% | 0.0% | 0.8% | 64.4% | 34.8% |
+| 90 | 0.0% | 0.0% | 0.0% | 0.5% | 37.3% | 62.3% |
 | 99 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
 
 | Reforges attempted | Common | Uncommon | Rare | Epic | Legendary | Unique (locked) |
 |---:|---:|---:|---:|---:|---:|---:|
-| 10 | 10.7% | 15.2% | 17.2% | 26.5% | 25.5% | 4.9% |
-| 20 | 4.3% | 7.7% | 12.0% | 29.5% | 36.9% | 9.6% |
-| 30 | 2.1% | 4.6% | 9.2% | 28.7% | 40.4% | 15.0% |
-| 40 | 1.2% | 2.8% | 6.6% | 26.2% | 39.7% | 23.4% |
-| 50 | 0.6% | 1.5% | 4.3% | 20.8% | 32.9% | 40.0% |
-| 60 | 0.2% | 0.6% | 2.0% | 11.6% | 19.0% | 66.5% |
-| 70 | 0.0% | 0.1% | 0.5% | 3.1% | 5.1% | 91.1% |
-| 80 | 0.0% | 0.0% | 0.0% | 0.2% | 0.3% | 99.5% |
+| 10 | 9.2% | 13.7% | 14.9% | 25.5% | 31.8% | 4.9% |
+| 20 | 1.1% | 2.7% | 5.9% | 25.0% | 55.7% | 9.7% |
+| 30 | 0.1% | 0.4% | 1.8% | 16.6% | 66.2% | 15.0% |
+| 40 | 0.0% | 0.0% | 0.2% | 6.1% | 70.2% | 23.4% |
+| 50 | 0.0% | 0.0% | 0.0% | 2.0% | 58.0% | 40.0% |
+| 60 | 0.0% | 0.0% | 0.0% | 1.0% | 32.4% | 66.6% |
+| 70 | 0.0% | 0.0% | 0.0% | 0.3% | 8.6% | 91.2% |
+| 80 | 0.0% | 0.0% | 0.0% | 0.0% | 0.5% | 99.5% |
 | 90 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
 | 100 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
 
-Expected first Legendary/Unique: **8.35**; P(by 20): **97.33%**.
-Expected first Unique: **50.5**; P(Unique by 50): **39.96%**; P(Unique by 100): **100.00%**.
+Expected first Legendary/Unique: **10.45**; P(by 20): **95.04%**.
+Expected first Unique: **50.4**; P(Unique by 50): **39.97%**; P(Unique by 100): **100.00%**.
 
-### 3.4 Low tier
+### 3.5 Low tier
 
 Curve: Epic `+0.25`, Legendary `+0.50` weight per prior success (scaled ×10
 in integer weights). Unique starts at **0.1%** and follows a power-6 ramp to
 **100% on the 100th successful reforge** (99 prior successes). The
-one-level floor applies.
+one-level floor applies, with the downgrade suppression from §3.2.
 
 **Fresh item, current rarity none**
 
 | Reforges already on item | Common | Uncommon | Rare | Epic | Legendary | Unique |
 |---:|---:|---:|---:|---:|---:|---:|
-| 0 | 42.7% | 30.2% | 14.9% | 8.4% | 3.7% | 0.1% |
+| 0 | 43.7% | 30.9% | 22.1% | 2.2% | 1.0% | 0.1% |
 | 10 | 39.9% | 28.2% | 13.9% | 10.0% | 7.8% | 0.1% |
 | 20 | 37.4% | 26.5% | 13.1% | 11.4% | 11.4% | 0.1% |
 | 30 | 35.3% | 24.9% | 12.3% | 12.7% | 14.6% | 0.2% |
@@ -263,34 +352,34 @@ one-level floor applies.
 | Reforges already on item | Common | Uncommon | Rare | Epic | Legendary | Unique |
 |---:|---:|---:|---:|---:|---:|---:|
 | 0 | 0.0% | 0.0% | 0.0% | 66.7% | 33.1% | 0.2% |
-| 10 | 0.0% | 0.0% | 0.0% | 55.8% | 44.0% | 0.1% |
-| 20 | 0.0% | 0.0% | 0.0% | 49.9% | 50.0% | 0.1% |
-| 30 | 0.0% | 0.0% | 0.0% | 46.4% | 53.4% | 0.2% |
-| 40 | 0.0% | 0.0% | 0.0% | 43.9% | 55.6% | 0.5% |
-| 50 | 0.0% | 0.0% | 0.0% | 41.9% | 56.4% | 1.8% |
-| 60 | 0.0% | 0.0% | 0.0% | 39.3% | 55.7% | 5.0% |
-| 70 | 0.0% | 0.0% | 0.0% | 35.3% | 52.1% | 12.6% |
-| 80 | 0.0% | 0.0% | 0.0% | 28.6% | 43.5% | 27.9% |
-| 90 | 0.0% | 0.0% | 0.0% | 17.0% | 26.5% | 56.5% |
+| 10 | 0.0% | 0.0% | 0.0% | 21.4% | 78.5% | 0.1% |
+| 20 | 0.0% | 0.0% | 0.0% | 10.6% | 89.3% | 0.1% |
+| 30 | 0.0% | 0.0% | 0.0% | 4.8% | 95.0% | 0.2% |
+| 40 | 0.0% | 0.0% | 0.0% | 0.8% | 98.7% | 0.5% |
+| 50 | 0.0% | 0.0% | 0.0% | 0.8% | 97.4% | 1.8% |
+| 60 | 0.0% | 0.0% | 0.0% | 0.8% | 94.2% | 5.0% |
+| 70 | 0.0% | 0.0% | 0.0% | 0.7% | 86.7% | 12.6% |
+| 80 | 0.0% | 0.0% | 0.0% | 0.7% | 71.4% | 27.9% |
+| 90 | 0.0% | 0.0% | 0.0% | 0.4% | 43.1% | 56.5% |
 | 99 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
 
 | Reforges attempted | Common | Uncommon | Rare | Epic | Legendary | Unique (locked) |
 |---:|---:|---:|---:|---:|---:|---:|
-| 10 | 14.6% | 20.2% | 20.7% | 24.7% | 18.7% | 1.0% |
-| 20 | 9.1% | 14.0% | 17.5% | 29.0% | 28.4% | 2.1% |
-| 30 | 5.7% | 10.0% | 14.8% | 31.1% | 35.1% | 3.3% |
-| 40 | 4.0% | 7.4% | 12.1% | 31.2% | 39.1% | 6.2% |
-| 50 | 2.6% | 5.3% | 9.7% | 28.8% | 38.7% | 14.9% |
-| 60 | 1.5% | 3.2% | 6.7% | 21.4% | 30.0% | 37.3% |
-| 70 | 0.5% | 1.2% | 2.6% | 9.3% | 13.7% | 72.7% |
-| 80 | 0.0% | 0.1% | 0.3% | 1.2% | 1.8% | 96.6% |
+| 10 | 12.2% | 18.0% | 18.5% | 24.9% | 25.4% | 1.0% |
+| 20 | 2.6% | 5.9% | 10.1% | 28.4% | 51.0% | 2.0% |
+| 30 | 0.4% | 1.4% | 4.1% | 22.2% | 68.7% | 3.2% |
+| 40 | 0.0% | 0.1% | 0.8% | 10.8% | 82.2% | 6.1% |
+| 50 | 0.0% | 0.0% | 0.1% | 3.9% | 81.1% | 14.8% |
+| 60 | 0.0% | 0.0% | 0.0% | 2.3% | 60.4% | 37.2% |
+| 70 | 0.0% | 0.0% | 0.0% | 0.9% | 26.4% | 72.7% |
+| 80 | 0.0% | 0.0% | 0.0% | 0.1% | 3.3% | 96.6% |
 | 90 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
 | 100 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
 
-Expected first Legendary/Unique: **10.16**; P(by 20): **91.53%**.
-Expected first Unique: **62.1**; P(Unique by 50): **14.92%**; P(Unique by 100): **100.00%**.
+Expected first Legendary/Unique: **12.80**; P(by 20): **86.07%**.
+Expected first Unique: **62.1**; P(Unique by 50): **14.85%**; P(Unique by 100): **100.00%**.
 
-### 3.5 Model assumptions and reproduction
+### 3.6 Model assumptions and reproduction
 
 Run from the repository root:
 
@@ -304,14 +393,15 @@ The model assumes:
   smithing bonus.
 - Four attributes per rarity, base weights `50 / 35 / 15 / 8 / 3 / 0`.
 - TierZ's reforge pass starts each valid attribute at `max(1, base + 1)`;
-  the first sort then applies pity and the floor, TierZ applies its modifier,
-  and the final sort applies the exact Unique share and the total-preserving
-  floor.
+  the first sort applies the early jump suppression, the downgrade
+  suppression, pity and the floor, TierZ applies its modifier, and the final
+  sort applies the exact Unique share and the total-preserving floor.
 - Netherite rows use a netherite ingot in slot 0. Diamond and low-tier rows use
   their own repair material; a netherite ingot is not a supported catalyst for
   those profiles.
 - Diamond and low-tier rows include the base Unique chance at count 0 and the
-  100-success guarantee; netherite keeps the 8-success guarantee.
+  100-success guarantee; netherite uses the power-1.27 curve with the
+  16-success guarantee.
 - A Unique result is terminal and locked on the next reforge.
 
 Real gameplay can differ slightly: the client odds panel is labelled

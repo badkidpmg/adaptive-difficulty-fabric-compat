@@ -134,10 +134,15 @@ difficulty-independent.
 `max(Rare, current rarity)` and never downgrades. In standard play the reforge
 button is disabled without the ingot because TierZ requires the repair
 material; the no-floor branch is only reachable through a custom datapack
-`reforge_item` base item, but the 8-success guarantee still applies.
+`reforge_item` base item, but the 16-success guarantee still applies.
 
 **Diamond and low.** The floor is `max(Common, current rarity - 1)`, so the
-worst case is one rarity level down per reforge.
+worst case is one rarity level down per reforge. The downgrade chance itself
+decays with the pity counter: weights below the current rarity are multiplied
+by `max(0.05, 1 - 0.95 × prior / 40)` before the floor, and the removed weight
+moves to the current rarity. A Legendary diamond item therefore drops to Epic
+66.5% of the time at 0 prior successes, 22.0% at 10 and 1.0% at 40. See
+[`BALANCE.md §3.2`](../../BALANCE.md#32-early-jump-and-downgrade-suppression).
 
 **Catalyst acceptance.** TierZ's `isReforgeReady` accepts only the item's
 repair material (or a datapack `reforge_item` base item) in slot 0. A netherite
@@ -157,9 +162,12 @@ instead of producing an all-zero weight list.
 
 ### Counter and guarantee
 
-- The counter stores **prior successful reforges**. Netherite caps at **7**
-  (`N/7`, 8th success guaranteed). Diamond and low-tier gear cap at **99**
+- The counter stores **prior successful reforges**. Netherite caps at **15**
+  (`N/16`, 16th success guaranteed). Diamond and low-tier gear cap at **99**
   (`N/100`, 100th success guaranteed).
+- Netherite Unique follows `(N/15)^1.27`, reaching 100% at 15 prior successes.
+  The expected first Unique is **6.47** reforges, about **0.62×** the pace of
+  the old 8-success curve.
 - Diamond Unique starts at **0.5%** and follows a power-5 ramp; low-tier
   Unique starts at **0.1%** and follows a power-6 ramp. Both reach **100%** at
   99 prior successes. There is no dead zone where the chance is zero: the
@@ -169,9 +177,28 @@ instead of producing an all-zero weight list.
   `adaptive_difficulty_reforge_count`. Read/write clamps to `0..100`
   (`TieredReforgeData.MAX_PITY_COUNT`); a zero removes the key.
 - Old counters above the profile cap are clamped at read time. A legacy
-  netherite count of 30 is treated as 7 prior successes and is immediately
+  netherite count of 30 is treated as 15 prior successes and is immediately
   guarantee-ready; a legacy diamond/low count of 100 is treated as 99 prior
-  successes. The custom-data value itself caps at 100.
+  successes. A stored netherite count of 7 is now an ordinary `7/16` count
+  with a **38.0%** Unique chance, because the guarantee moved to the 16th
+  success. The custom-data value itself caps at 100.
+
+### Early jump suppression
+
+- Epic and Legendary weights **above the item's current rarity** are multiplied
+  by `0.25 + 0.75 × prior / 8`. The factor is 0.25 on a fresh item and 1.0 at
+  8 prior successes, after which the normal pity curves are unchanged.
+- The removed weight is added back to the item's current rarity (Rare for a
+  fresh item), not deleted. This keeps the stay chance high and prevents the
+  downgrade chance from rising as a side effect.
+- A fresh netherite reforge therefore shows **88.5% Rare / 7.7% Epic / 3.8%
+  Legendary** instead of `53.8 / 30.8 / 15.4`. Fresh diamond and low-tier rows
+  change from `42.6 / 30.0 / 14.8 / 8.4 / 3.7 / 0.5` and
+  `42.7 / 30.2 / 14.9 / 8.4 / 3.7 / 0.1` to `43.6 / 30.8 / 22.0 / 2.2 / 1.0
+  / 0.5` and `43.7 / 30.9 / 22.1 / 2.2 / 1.0 / 0.1`.
+- The constants live in `TieredReforgeProfile` (`EARLY_JUMP_FACTOR_START`,
+  `EARLY_JUMP_RAMP`, `DOWNGRADE_FACTOR_MIN`, `DOWNGRADE_RAMP`). Keep
+  `tools/reforge_metrics.py` in sync.
 - The counter increments only when `ReforgeScreenHandler#reforge` consumes the
   catalyst (slot 0 count decreases). A blocked or failed roll restores the old
   tier and consumes nothing, so it must not advance.
@@ -194,8 +221,16 @@ An item whose current rarity is Unique cannot be reforged:
 - When the profile has any Unique chance (including the diamond/low base
   chance at counter 0), the whole weight list is multiplied by
   `TieredReforgeProfile.WEIGHT_SCALE` (10) before bonuses are added, so
-  fractional rates survive TierZ's integer weights. TierZ's normal
-  `reforgeModifier` pass then runs on the scaled list.
+  fractional rates survive TierZ's integer weights. Fresh netherite has no
+  Unique chance at counter 0 and stays unscaled, but the early jump suppression
+  still applies to it. TierZ's normal `reforgeModifier` pass then runs on the
+  scaled list.
+- The first sort applies **early jump suppression**, then **downgrade
+  suppression**, then pity bonuses, then the floor. Both suppression passes
+  move the removed integer weight to the current rarity (Rare for a fresh
+  item); do not simply delete it, because that would increase the relative
+  downgrade chance. Keep the order and the redistribution in
+  `TieredReforgeMath` and `tools/reforge_metrics.py` identical.
 - TierZ's reforge path adds `+1` to every valid attribute, so zero-weight
   Unique attributes enter at weight 1. `TieredAttributeMixin` removes that
   baseline for non-Unique items and the final absolute pass sets the intended

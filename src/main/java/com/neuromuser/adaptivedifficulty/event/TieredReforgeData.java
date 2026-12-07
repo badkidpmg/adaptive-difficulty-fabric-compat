@@ -11,10 +11,12 @@ import net.minecraft.item.ItemStack;
  *
  * <p>This storage cap only bounds the custom-data value. The active curve cap
  * comes from {@link TieredReforgeProfile#getPityCap()}: netherite stores at
- * most 7 prior successes (the 8th is guaranteed Unique), while diamond and
+ * most 15 prior successes (the 16th is guaranteed Unique), while diamond and
  * low-tier gear store at most 99 prior successes (the 100th is guaranteed
- * Unique). Old counts from earlier versions are clamped at read time and are
- * immediately guarantee-ready.</p>
+ * Unique). Counts above a profile cap are clamped at read time, so legacy
+ * netherite counts of 15 or more (including the old 30) are immediately
+ * guarantee-ready. A legacy count of 7 is now an ordinary 7/16 count because
+ * the guarantee itself moved to the 16th success.</p>
  */
 public final class TieredReforgeData {
 

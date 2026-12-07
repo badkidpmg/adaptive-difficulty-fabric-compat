@@ -11,11 +11,11 @@ does that.
 | Build | **pass** — `./gradlew clean build` |
 | Automated suite | **pass** — `run-all.sh` ended with `[test] ALL TESTS PASSED` |
 | Manual | **pending** |
-| Scope | Reforge panel text wrapping/dynamic height, on-panel `<` / `>` header button for left/right switching (no keybind or hide/show toggle), removal of reforge count/lock item-tooltip lines, stationary-only farm damping with `/adaptive damping` |
-| Base commit | `23ecd6f` |
+| Scope | Reforge retune: netherite `(N/15)^1.27` with the 16th success guaranteed and `N/16` panel denominator; early Epic/Legendary suppression (0.25 → 1.0 over 8 successes); downgrade suppression (1.0 → 0.05 over 40 successes) with one-level floors intact; legacy netherite count handling. |
+| Base commit | `b67fe4a` |
 | Checklist | [`../adaptive-difficulty-dev-tools/README.md#manual-verification`](../adaptive-difficulty-dev-tools/README.md#manual-verification) |
-| User confirmation | Not given for this scope. The user reported the previous build passed sections 1–3 and 5–7 and failed section 4 (panel). |
-| Notes | The only build warning is the known `isReforgeReady` remap warning caused by the 1.3.7 compile target. Untracked client screenshots `diamond40.png`, `diamond49.png`, `diamond64.png` are user test artifacts and must not be deleted. Section 4 failed because the fixed 132 px panel clipped long lines, the panel was still hidden by the removed `O` toggle, the count/lock lines were duplicated in item tooltips, and EMI drew over the right side. The new build wraps text and grows the panel, switches sides with a `<` / `>` button in the panel header, removes the tooltip hook, the panel keybind and toggle keys, and limits damping to stationary players. |
+| User confirmation | Not given for this scope. The previous panel/damping/header-button build was confirmed passing sections 1–4, with the section 7/EMI overlap accepted as-is. This retune invalidates the reforge-odds part of that confirmation. |
+| Notes | The only build warning is the known `isReforgeReady` remap warning caused by the 1.3.7 compile target. Untracked client screenshots `diamond40.png`, `diamond49.png`, `diamond64.png` are user test artifacts and must not be deleted. Balances: fresh netherite `88.5 / 7.7 / 3.8`, fresh diamond `43.6 / 30.8 / 22.0 / 2.2 / 1.0 / 0.5`, fresh low `43.7 / 30.9 / 22.1 / 2.2 / 1.0 / 0.1`; expected first netherite Unique 6.47. Legacy netherite 30 clamps to 15 and is guarantee-ready; a stored 7 is now an ordinary 38.0% roll. |
 
 ## How to close the gate
 
@@ -40,4 +40,5 @@ Allowed manual states:
 | 2026-12-06 | 100-reforge curve, panel toggle, runtime config, shards, socket diagnosis | pending | Clean build and full dev-tools suite passed, including deterministic socket and config-off checks. Awaiting the user's manual client verification. |
 | 2026-12-07 | User test of the 100-curve build (`274c699`) | partial | Sections 1–3 (curves and panel odds) and 5–7 (difficulty independence, amethyst shards, socketing) passed. Section 4 failed: panel text clipped, EMI overlapped, tooltip lines present, and the hide/show toggle was not usable while the screen was open. Fixed by the panel wrap/side-switch and damping changes below. |
 | 2026-12-07 | Panel wrapping + side switch, tooltip removal, stationary farm damping | pending | Clean build and full dev-tools suite passed. Requires a fresh client retest, including `/adaptive damping` while stationary and while moving. |
-| 2026-12-07 | Replace the panel side keybind with an on-panel header button | pending | Clean build and full dev-tools suite passed. No panel keybind is registered; the `<` / `>` header button is the only side-switch control. Requires the same client retest plus a button-click check. |
+| 2026-12-07 | Replace the panel side keybind with an on-panel header button | pass | Clean build and full dev-tools suite passed. User confirmed sections 1–4 (wrapping/odds, header button/tooltip/no keybind, no tooltip lines, stationary damping) and accepted the section 7/EMI overlap as-is. |
+| 2026-12-07 | Reforge retune (16th-success Netherite, early jump and downgrade suppression) | pending | Clean build and full dev-tools suite passed. Reforge odds changed, so the previous curve confirmation no longer covers this build. |
